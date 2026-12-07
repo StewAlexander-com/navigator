@@ -1,6 +1,7 @@
 // "Explore a place": pick any point on Earth for the manual (GPS-off) scene. Coordinates are parsed locally; a place
 // name is looked up with OSM Nominatim, which reveals the typed text (never your GPS position) to that service.
-export const PLACES = Object.freeze({nominatim: 'https://nominatim.openstreetmap.org/search', timeoutMs: 10000, maxQuery: 200, choices: 5});
+export const PLACES = Object.freeze({nominatim: 'https://nominatim.openstreetmap.org/search', timeoutMs: 10000, maxQuery: 200, choices: 5, gapMs: 1100, reach: .35});
+import {normStreet, tidyStreet} from './addresses.js';
 // Accepts "34.0522, -118.2437", "34.0522 -118.2437", "34.0522°N 118.2437°W", and the same with lng/lat order only when
 // hemisphere letters make it unambiguous. Returns [lng, lat] or null.
 export function parseCoordinates(text) {
@@ -18,23 +19,76 @@ export function parseCoordinates(text) {
 export function placeChoice(hit, q = '') {
   const lng = parseFloat(hit?.lon), lat = parseFloat(hit?.lat);
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-  const name = String(hit.name || hit.display_name || q).split(',')[0].trim().slice(0, 80), a = hit.address || {};
+  // A house has no name of its own: it is "104 Elizabeth Lane", not "104".
+  const a = hit.address || {}, name = String(hit.name || (a.house_number && a.road ? `${a.house_number} ${a.road}` : '') || hit.display_name || q).split(',')[0].trim().slice(0, 80);
   const parts = [a.city || a.town || a.village || a.hamlet || a.suburb || a.county, a.state || a.region || a.province, a.country];
   let detail = [...new Set(parts.filter(p => p && p !== name))].join(', ');
   if (!detail) detail = String(hit.display_name || '').split(',').slice(1).map(s => s.trim()).filter(Boolean).slice(-3).join(', ');
   const box = (hit.boundingbox || []).map(Number), bbox = box.length === 4 && box.every(Number.isFinite) ? box : null;
   return {point: [lng, lat], name, detail, ...(bbox ? {bbox} : {})};
 }
-// Up to `limit` distinct places for a typed name. Nominatim's usage policy rules out search-as-you-type, so this runs on submit only.
-export async function searchPlaces(query, fetcher = fetch, limit = PLACES.choices) {
+// A typed street address as {num, street, place}: "104 Elizabeth LN Mebane, NC 27302" is 104, "Elizabeth LN",
+// "Mebane, NC 27302". The place may be empty. The street ends at its first street-type word, comma or not.
+const SUFFIX = /^(st|street|rd|road|ave|avenue|av|ln|lane|dr|drive|ct|court|blvd|boulevard|way|pl|place|cir|circle|trl|trail|hwy|highway|pkwy|parkway|ter|terrace|sq|square|loop|run|row|pike|close|crescent|cres|grove|walk)\.?$/i;
+export function parseAddress(text) {
+  const m = String(text || '').trim().replace(/\s+/g, ' ').match(/^(\d{1,6}[A-Za-z]?)\s+(.+)$/); if (!m) return null;
+  let [street, ...rest] = m[2].split(',').map(x => x.trim()).filter(Boolean);
+  if (!street || !/[^\W\d_]{2}/u.test(street)) return null;
+  // Words after the street type in the first part belong to the place: "Elizabeth LN Mebane" + "NC 27302".
+  const words = street.split(' '), i = words.findIndex((w, k) => k >= 1 && SUFFIX.test(w)); if (i >= 1 && i < words.length - 1) {rest = [words.slice(i + 1).join(' '), ...rest]; street = words.slice(0, i + 1).join(' ');}
+  return {num: m[1], street, place: rest.join(', ')};
+}
+const sameNum = (a, b) => String(a).split(/[;,]/).some(x => x.trim().toLowerCase() === String(b).trim().toLowerCase());
+const km = (a, b) => Math.hypot((a[1] - b[1]) * 111.32, (a[0] - b[0]) * 111.32 * Math.cos(a[1] * Math.PI / 180));
+// Up to `limit` distinct places for a typed name or address. Nominatim's usage policy rules out search-as-you-type,
+// so this runs on submit only, and its requests are a second apart.
+//
+// Addresses are searched loosely (v0.1.56), because the address people write is a postal one and the map is not
+// filed that way: "104 Elizabeth LN Mebane, NC 27302" is on a street OpenStreetMap files under Haw River, with no
+// house numbers. So when the address as typed is not found: (1) the place part alone is looked up, or, with no
+// place typed, `near` (where the map is) stands in; (2) the street is searched within `reach` degrees of that;
+// (3) the house number is looked for on that street in the open address register (`register(bbox)` → points), and
+// failing that the street itself is offered, saying so. A found address comes first in the list.
+export async function searchPlaces(query, fetcher = fetch, limit = PLACES.choices, {near = null, register = null, wait = ms => new Promise(r => setTimeout(r, ms))} = {}) {
   const q = String(query || '').trim().slice(0, PLACES.maxQuery);
   if (!q) return [];
-  const url = `${PLACES.nominatim}?format=jsonv2&addressdetails=1&limit=${limit}&q=${encodeURIComponent(q)}`;
-  const response = await fetcher(url, {signal: AbortSignal.timeout(PLACES.timeoutMs), credentials: 'omit', referrerPolicy: 'no-referrer', headers: {'Accept-Language': globalThis.navigator?.language || 'en'}});
-  if (!response.ok) throw new Error(`Place search returned ${response.status}.`);
-  const seen = new Set(), out = [];
-  for (const hit of await response.json()) {const c = placeChoice(hit, q), key = c && `${c.name}|${c.detail}`; if (c && !seen.has(key)) {seen.add(key); out.push(c);}}
-  return out;
+  const ask = async (params, n = limit) => {
+    const response = await fetcher(`${PLACES.nominatim}?format=jsonv2&addressdetails=1&limit=${n}&${params}`, {signal: AbortSignal.timeout(PLACES.timeoutMs), credentials: 'omit', referrerPolicy: 'no-referrer', headers: {'Accept-Language': globalThis.navigator?.language || 'en'}});
+    if (!response.ok) throw new Error(`Place search returned ${response.status}.`);
+    return await response.json();
+  };
+  const hits = await ask(`q=${encodeURIComponent(q)}`), seen = new Set(), out = [];
+  const add = c => {const key = c && `${c.name}|${c.detail}`; if (c && !seen.has(key)) {seen.add(key); out.push(c);}};
+  const address = parseAddress(q);
+  const typed = hits.map(h => placeChoice(h, q)).filter(Boolean);
+  const exact = address ? hits.filter(h => h.address?.house_number && sameNum(h.address.house_number, address.num)) : [];
+  if (!address || (address.place && exact.length)) {typed.forEach(add); return out;}
+  try {
+    let centre = near;
+    if (address.place) {await wait(PLACES.gapMs); const p = (await ask(`q=${encodeURIComponent(address.place)}`, 1))[0]; centre = p ? [parseFloat(p.lon), parseFloat(p.lat)] : null;}
+    if (centre && centre.every(Number.isFinite)) {
+      await wait(PLACES.gapMs);
+      const d = PLACES.reach, box = [centre[0] - d, centre[1] + d, centre[0] + d, centre[1] - d].map(v => v.toFixed(4)).join(',');
+      const streets = (await ask(`q=${encodeURIComponent(address.street)}&viewbox=${box}&bounded=1`, 8)).filter(h => h.category === 'highway' && h.name)
+        .map(h => ({h, c: placeChoice(h, q)})).filter(s => s.c).sort((a, b) => km(a.c.point, centre) - km(b.c.point, centre));
+      const local = [], names = new Set();
+      for (const s of streets) {const key = `${normStreet(s.h.name)}|${Math.round(s.c.point[0] * 50)}|${Math.round(s.c.point[1] * 50)}`; if (!names.has(key) && local.length < 2) {names.add(key); local.push(s);}}
+      for (const {h, c} of local) {
+        let found = null;
+        if (register && c.bbox) try {
+          const pad = .002, points = await register([c.bbox[0] - pad, c.bbox[2] - pad, c.bbox[1] + pad, c.bbox[3] + pad]);
+          found = points.find(p => sameNum(p.num, address.num) && normStreet(p.street) === normStreet(h.name)) || null;
+        } catch {/* The register is optional: the street is still offered. */}
+        const a = h.address || {}, region = a.state || a.region || a.country || '';
+        if (found) add({point: [found.lng, found.lat], name: `${found.num} ${tidyStreet(found.street)}`, detail: [tidyStreet(found.city || '') || c.detail.split(', ')[0], found.postcode ? `${region} ${found.postcode}`.trim() : region].filter(Boolean).join(', ') + ' · from the address register', exact: true});
+        else add({...c, detail: `${c.detail} · the street; number ${address.num} is not on the map`, street: true});
+      }
+    }
+  } catch (error) {if (!typed.length) throw error; /* The first answer still stands. */}
+  // With no place typed, the rest are every "104 Elizabeth Lane" anywhere: nearest first.
+  if (!address.place && near) typed.sort((a, b) => km(a.point, near) - km(b.point, near));
+  typed.forEach(add);
+  return out.slice(0, limit);
 }
 // Landmarks around a found place, from Wikipedia's nearby-article search (ranked by article prominence, so the Eiffel
 // Tower comes before a Paris side street). Only the place's coordinates are sent, never GPS. The short English

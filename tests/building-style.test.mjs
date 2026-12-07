@@ -72,7 +72,8 @@ test('road-context fallback needs a small-footprint square, a residential/servic
 test('the real Mebane square becomes mostly homes while the bundled Los Angeles snapshot is classified exactly as before',()=>{
  const m=mebane();assert.equal(m.buildings.length,153);assert.equal(m.prior,true);
  assert.ok(m.kinds[1]>=120,`homes ${m.kinds[1]}`);assert.equal(m.kinds[4],0);assert.equal(m.kinds[6],5);assert.equal(m.kinds.reduce((a,b)=>a+b,0),153);
- const homes=m.buildings.filter(b=>b.style.kind===1);assert.ok(homes.every(b=>b.height===6.5&&b.style.floorHeight===2.9&&b.style.evidence==='footprint inference'));
+ // v0.1.44: the 6.5 m default is scaled per building (VARIETY.heights, 0.86–1.3) so the roofline is not one flat line.
+ const homes=m.buildings.filter(b=>b.style.kind===1);assert.ok(homes.every(b=>b.height>=6.5*.86-1e-9&&b.height<=6.5*1.3+1e-9&&b.style.floorHeight===2.9&&b.style.evidence==='footprint inference'));assert.ok(new Set(homes.map(b=>b.height)).size>=4);
  assert.ok(homes.filter(b=>b.frontEdge>=0).length>homes.length*.9,'homes face a street');
  // Every other Mebane style is a tagged church/chapel/place of worship or a larger footprint; nothing is inferred as an office.
  assert.ok(m.buildings.filter(b=>b.style.kind===6).every(b=>b.style.evidence!=='footprint inference'));
@@ -102,7 +103,9 @@ test('rectangular homes get a gable roof within the vertex estimate; other footp
  assert.ok(roofNormals.every(n=>Math.abs(Math.hypot(...n)-1)<1e-4));
  // Door edge code 17 (kind 1 + 16) on the six wall vertices of the front edge, never the shopfront code 9.
  assert.equal([...g.style].filter((x,i)=>i%2===0&&x===17).length,6);assert.equal([...g.style].filter((x,i)=>i%2===0&&x===9).length,0);
- for(const other of [{...home,style:{kind:0,floorHeight:3.2}},{...home,style:{kind:2,floorHeight:3.2}},{...home,rings:[[[0,0],[14,0],[14,10],[7,12],[0,10]]]},{...home,rings:[[[0,0],[20,0],[20,15],[0,15]]],bounds:[0,0,20,15]}]){
+ // v0.1.44: a convex five- to eight-point home gets a low hipped roof instead of a flat one; an L-shaped home stays flat.
+ const hip=buildGeometry({buildings:[{...home,rings:[[[0,0],[14,0],[14,10],[7,12],[0,10]]]}]});let ht=0;for(let i=2;i<hip.position.length;i+=3)ht=Math.max(ht,hip.position[i]);assert.ok(Math.abs(ht-(6.5+GABLE_RISE*10))<1e-4,`hip apex ${ht}`);
+ for(const other of [{...home,style:{kind:0,floorHeight:3.2}},{...home,style:{kind:2,floorHeight:3.2}},{...home,rings:[[[0,0],[14,0],[14,10],[8,10],[8,6],[0,6]]]},{...home,rings:[[[0,0],[20,0],[20,15],[0,15]]],bounds:[0,0,20,15]}]){
   const f=buildGeometry({buildings:[other]});let t=0;for(let i=2;i<f.position.length;i+=3)t=Math.max(t,f.position[i]);assert.equal(t,6.5);
  }
  const shop={...home,style:{kind:1,floorHeight:2.9,storefront:true}};assert.equal([...buildGeometry({buildings:[shop]}).style].filter((x,i)=>i%2===0&&x===9).length,6);

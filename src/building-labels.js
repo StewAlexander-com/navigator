@@ -1,8 +1,14 @@
-// Building name pills (v0.1.27). Only OSM-named buildings get a pill, placed on the wall that faces the street; the
-// ⓘ button appears only when the building's OSM tags carry more than its name. Details are fetched from the OSM API
-// only when ⓘ is tapped and are discarded when the pop-up closes (✕, or 2.5 m of movement).
+// Building pills (v0.1.27; every building that has something to say since v0.1.44). A pill sits on the wall that faces
+// the street and carries the best label OSM supports (addresses.js): a name, an address, an inferred address marked
+// as such, a building type, or the street it fronts. Tapping a pill opens a card that shows what is already known,
+// then checks it online (OSM API, Nominatim, Wikipedia) without blocking; everything fetched is dropped when the card
+// closes (✕, or 2.5 m of movement).
 import {simplifyRing} from './world.js';
-export const LABELS = Object.freeze({radius: 175, occluderRadius: 160, shown: 1, special: 2, specialDistance: 150, foodDistance: 85, near: 6, nearMax: 9, maxDistance: 120, lift: 5, minLift: 2.4, offset: .6, closeDistance: 2.5, api: 'https://api.openstreetmap.org/api/0.6'});
+import {buildingLabel} from './addresses.js';
+// `shown` plain pills at once, the best first; each tier is readable out to its `reach` (metres) and pays `penalty`
+// metres in the ranking, so a name 40 m away beats a bare street label 20 m away.
+export const LABELS = Object.freeze({radius: 175, occluderRadius: 160, shown: 10, special: 3, specialDistance: 150, foodDistance: 85, near: 6, nearMax: 9, maxDistance: 120, lift: 5, minLift: 2.4, offset: .6, closeDistance: 2.5, api: 'https://api.openstreetmap.org/api/0.6',
+  reach: Object.freeze({name: 70, address: 55, inferred: 45, type: 35, street: 30}), penalty: Object.freeze({name: 0, address: 8, inferred: 14, type: 22, street: 26})});
 const orient = r => r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1];}, 0) > 0 ? 1 : -1;
 // The wall that faces the street: of edges at least 4 m long, the one whose midpoint is nearest a non-footway road
 // (within 40 m), computed once per building and cached. Falls back to the longest edge.
@@ -43,8 +49,8 @@ export function attachPlaces(buildings, places) {
 export function namedAnchors(buildings, x, y, radius = LABELS.radius, roads = []) {
   const out = [];
   for (const b of buildings) {
-    const special = b.place?.kind || (b.name ? b.kind : null);
-    if (!b.name && !b.place) continue;
+    const special = b.place?.kind || (b.name ? b.kind : null), label = buildingLabel(b);
+    if (!label) continue;
     const [a0, c0, a1, c1] = b.bounds;
     if (Math.hypot(Math.max(a0 - x, 0, x - a1), Math.max(c0 - y, 0, y - c1)) > radius) continue;
     const r = b.rings[0]; let i = b.frontEdge ?? -1;
@@ -55,7 +61,8 @@ export function namedAnchors(buildings, x, y, radius = LABELS.radius, roads = []
     // A mapped place sits on its wall where the point is (usually the entrance), not at the wall's midpoint.
     let mx = (p[0]+q[0]) / 2, my = (p[1]+q[1]) / 2;
     if (b.place) {const wx = q[0]-p[0], wy = q[1]-p[1], t = Math.max(.1, Math.min(.9, ((b.place.x-p[0])*wx + (b.place.y-p[1])*wy) / (l*l))); mx = p[0] + t*wx; my = p[1] + t*wy;}
-    out.push({id: b.id, infoId: b.place?.id || b.id, special, name: b.place?.name || b.name, info: b.place ? true : !!b.info, x: mx + nx * LABELS.offset, y: my + ny * LABELS.offset, z: Math.max(LABELS.minLift, Math.min(LABELS.lift, b.height * .45)), nx, ny, wall: [p[0], p[1], q[0], q[1]], height: b.height});
+    // `px, py`: a point 2 m inside the wall, for the online lookup of this building.
+    out.push({id: b.id, infoId: b.place?.id || b.id, special, ...label, info: true, px: mx - nx * 2, py: my - ny * 2, x: mx + nx * LABELS.offset, y: my + ny * LABELS.offset, z: Math.max(LABELS.minLift, Math.min(LABELS.lift, b.height * .45)), nx, ny, wall: [p[0], p[1], q[0], q[1]], height: b.height});
   }
   return out;
 }
@@ -83,11 +90,12 @@ const ringDistance = (ring, x, y) => {
   }
   return inside ? 0 : best;
 };
-// Which anchors to show from (x, y) looking along `heading`, kept deliberately sparse: only buildings you are
-// standing next to — footprint within 5 m, widened to 7 m only when nothing is within 5 — in front of the camera,
-// wall facing you, and not behind another footprint. At most `shown`, nearest first.
+// Which anchors to show from (x, y) looking along `heading`: every label in front of the camera whose wall faces you
+// and is not behind another footprint, out to its tier's reach, best first, at most `shown` plain ones plus
+// `LABELS.special` food places and landmarks. Line of sight is tested lazily, best candidate first, so the cost is
+// bounded by what is shown rather than by how many buildings are near.
 export function visibleLabels(anchors, blockers, {x, y, heading}, shown = LABELS.shown) {
-  const h = heading * Math.PI / 180, fx = Math.sin(h), fy = Math.cos(h), near = [], far = [];
+  const h = heading * Math.PI / 180, fx = Math.sin(h), fy = Math.cos(h), plain = [], far = [];
   const blocked = (a, px, py) => blockers.some(o => o.id !== a.id && o.ring.some((p, i) => crosses(x, y, px, py, p, o.ring[(i + 1) % o.ring.length])));
   for (const a of anchors) {
     // Food places and landmarks: named from up to 120 m, on their street wall at the wall's own anchor, but only when
@@ -100,26 +108,28 @@ export function visibleLabels(anchors, blockers, {x, y, heading}, shown = LABELS
       far.push({...a, d, near: d});
       continue;
     }
+    const tier = a.tier || 'name', reach = LABELS.reach[tier] ?? LABELS.reach.name;
+    if (Math.hypot(a.x - x, a.y - y) > reach + 40) continue;
     const own = blockers.find(o => o.id === a.id), dist = own ? ringDistance(own.ring, x, y) : Math.hypot(a.x - x, a.y - y);
-    if (dist > LABELS.nearMax) continue;
+    let px = a.x, py = a.y, pz = a.z;
     // Up close the wall's midpoint can be far to the side or high overhead, so the pill goes to the point of the street
     // wall nearest where you are looking (4 m ahead), 0.6 m outside it, a little below eye level.
-    let px = a.x, py = a.y, pz = a.z;
-    if (a.wall) {
+    if (dist <= LABELS.nearMax && a.wall) {
       const [ax, ay, bx, by] = a.wall, wx = bx-ax, wy = by-ay, l = wx*wx + wy*wy || 1, tx = x + fx * 4, ty = y + fy * 4;
       const t = Math.max(.05, Math.min(.95, ((tx-ax)*wx + (ty-ay)*wy) / l));
       px = ax + t*wx + a.nx * LABELS.offset; py = ay + t*wy + a.ny * LABELS.offset;
     }
     const dx = px - x, dy = py - y, d = Math.hypot(dx, dy);
-    pz = Math.min(pz, 1.35 + .08 * d, Math.max(2, (a.height || 6) - .5));
-    if (dx * fx + dy * fy < .5 || dx * a.nx + dy * a.ny > 0 || blocked(a, px, py)) continue;
-    near.push({...a, x: px, y: py, z: pz, d, near: dist});
+    if (dist <= LABELS.nearMax) pz = Math.min(pz, 1.35 + .08 * d, Math.max(2, (a.height || 6) - .5));
+    if (d > reach || dx * fx + dy * fy < (dist <= LABELS.nearMax ? .5 : 2) || dx * a.nx + dy * a.ny > 0) continue;
+    plain.push({...a, x: px, y: py, z: pz, d, near: dist, score: d + (LABELS.penalty[tier] ?? 0)});
   }
-  // Ordinary names only right beside the building: 5 m, widened to 7 m only when nothing is within 5 m.
-  const close = near.filter(v => v.near <= LABELS.near), plain = (close.length ? close : near).sort((a, b) => a.near - b.near || a.d - b.d).slice(0, shown);
+  plain.sort((a, b) => a.score - b.score || a.d - b.d);
+  const picked = [];
+  for (const v of plain) {if (picked.length >= shown) break; if (!blocked(v, v.x, v.y)) picked.push(v);}
   // Landmarks before food at equal footing, then nearest; never more than LABELS.special.
   const specials = far.sort((a, b) => (a.special === 'landmark' ? 0 : 1) - (b.special === 'landmark' ? 0 : 1) || a.d - b.d).slice(0, LABELS.special);
-  return [...specials, ...plain];
+  return [...specials, ...picked];
 }
 // Card rows in order of usefulness; the card shows six, the rest behind "More".
 const LABEL_NAMES = {'cuisine':'Cuisine','opening_hours':'Hours','website':'Website','amenity':'Amenity','shop':'Shop','tourism':'Tourism','building':'Building type','building:use':'Use','start_date':'Built','building:levels':'Floors','height':'Height','architect':'Architect','heritage':'Heritage level','operator':'Operator','office':'Office','addr:housename':'House name','addr:block':'Block','addr:block_number':'Block','denomination':'Denomination','religion':'Religion','description':'Description','wikipedia':'Wikipedia','wikidata':'Wikidata','addr:housenumber':'Number','addr:street':'Street','addr:city':'City'};
@@ -142,7 +152,7 @@ export function infoRows(tags) {
 export async function fetchInfo(id, signal, fetcher = fetch) {
   const [type, ref] = String(id).split('/');
   if (!['way', 'relation', 'node'].includes(type) || !/^\d+$/.test(ref)) throw new Error('Not an OSM element.');
-  const response = await fetcher(`${LABELS.api}/${type}/${ref}.json`, {signal, credentials: 'omit', referrerPolicy: 'no-referrer'});
+  const response = await fetcher(`${LABELS.api}/${type}/${ref}.json`, {signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store'});
   if (!response.ok) throw new Error(`OpenStreetMap returned ${response.status}.`);
   const element = (await response.json()).elements?.[0];
   return {tags: element?.tags || {}, url: `https://www.openstreetmap.org/${type}/${ref}`};

@@ -5,6 +5,7 @@ import {areaAround, areaCovers} from './sensors.js';
 import {createChunkStream} from './chunks.js';
 import {validateSectorGraph} from './sectors.js';
 import {locateBuilding} from './indoor.js';
+import {addressPointsRaw,attachAddresses} from './addresses.js';
 let world,stream,extrasAt=null,at=[0,0];
 // Surfaces and trees are rebuilt only after 40 m of movement or a new area; trees reach 220 m, surfaces the far LOD radius.
 export const EXTRA_VIEW=Object.freeze({trees:700,treeRadius:220,surfaceVertices:30000,refresh:40});
@@ -53,6 +54,19 @@ async function downloadCover(bbox){
  const buffer=new Uint8Array(size);let at=0;for(const c of chunks){buffer.set(c,at);at+=c.length;}
  return JSON.parse(new TextDecoder().decode(buffer));
 }
+// Address nodes (v0.1.44) come in a third, optional request after the cover request has finished, for walking-size
+// squares only, under their own byte cap: a dense city has thousands of them and they must never fail an area load.
+// Building ways already carry their own addr:* tags in the main response; this adds shop-door and entrance addresses.
+const ADDRESSES=Object.freeze({bytes:2*1024*1024,timeoutMs:20000});
+const addressUrl=([south,west,north,east])=>'https://overpass-api.de/api/interpreter?data='+encodeURIComponent(`[out:json][timeout:15];node["addr:housenumber"](${south},${west},${north},${east});out;`);
+async function downloadAddresses(bbox){
+ const response=await fetch(addressUrl(bbox),{signal:AbortSignal.timeout(ADDRESSES.timeoutMs),credentials:'omit',referrerPolicy:'no-referrer'});if(!response.ok)return null;
+ const reader=response.body.getReader(),chunks=[];let size=0;
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>ADDRESSES.bytes){await reader.cancel();return null;}chunks.push(value);}
+ const buffer=new Uint8Array(size);let at=0;for(const c of chunks){buffer.set(c,at);at+=c.length;}
+ return JSON.parse(new TextDecoder().decode(buffer));
+}
+const labelsAt=(x,y)=>({anchors:namedAnchors(world.buildings,x,y,undefined,world.roads),blockers:occluders(world.buildings,x,y)});
 const osmApiUrl=([south,west,north,east])=>`https://api.openstreetmap.org/api/0.6/map.json?bbox=${west},${south},${east},${north}`;
 // Live areas try Overpass, then the OSM API. Both providers reveal the bounding box to that service.
 // A rate limit (429/503) means slow down, not switch providers; an oversized or dense (504/timeout) square means shrink it.
@@ -97,7 +111,10 @@ self.navigatorSquares=()=>squares.map(s=>({bbox:s.bbox,radius:s.radius,bytes:s.b
 async function fetchSquare(center,radius,report=null){const r=await downloadSquare(center,radius,report);
  // The square is shown at once; its relations fill in when they arrive (an 'extras' message if it is still on screen).
  downloadCover(r.bbox).then(raw=>{if(!raw?.elements?.length)return;mergeExtras(r.parsed,parseExtrasRaw(raw,r.parsed.origin,r.parsed.buildings,{context:r.parsed.context,scatter:false}));r.parsed.covered=true;
-  if(world===r.parsed){const e=extras(at[0],at[1],true);if(e)self.postMessage({type:'extras',extras:e},[e.surfaces.position.buffer,e.surfaces.normal.buffer,e.surfaces.uv.buffer,e.surfaces.style.buffer,e.trees.buffer]);}}).catch(()=>{/* Relations are optional. */});
+  if(world===r.parsed){const e=extras(at[0],at[1],true);if(e)self.postMessage({type:'extras',extras:e},[e.surfaces.position.buffer,e.surfaces.normal.buffer,e.surfaces.uv.buffer,e.surfaces.style.buffer,e.trees.buffer]);}}).catch(()=>{/* Relations are optional. */})
+  .then(()=>r.radius<=LIMITS.area&&r.provider==='Overpass'?downloadAddresses(r.bbox):null).then(raw=>{if(!raw?.elements?.length)return;
+   const origin=r.parsed.origin;r.parsed.addresses=attachAddresses(r.parsed.buildings,addressPointsRaw(raw,p=>toLocal(p,origin)),r.parsed.roads);
+   if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});}).catch(()=>{/* Address nodes are optional. */});
  const square={bbox:r.bbox,origin:center,radius:r.radius,parsed:r.parsed,bytes:r.size,provider:r.provider,timestamp:r.parsed.timestamp};remember(square);return square;}
 self.onmessage = async ({data}) => {
   const start = performance.now();
@@ -140,7 +157,7 @@ self.onmessage = async ({data}) => {
       report({phase:'building',bytes,total:null});
     }
     if(!world)throw new Error('Load an area first.');
-    at=[data.x||0,data.y||0];const result=stream.update(data.x||0,data.y||0,data.heading||0),g=result.geometry,f=result.far,e=extras(data.x||0,data.y||0,data.type==='load');if(e)result.extras=e;if(!world.placesAttached){attachPlaces(world.buildings,world.places||[]);world.placesAttached=true;}if(data.type==='load')result.bridges=(world.bridges||[]).map(p=>({points:p.points,width:p.width,bounds:p.bounds}));result.labels={anchors:namedAnchors(world.buildings,data.x||0,data.y||0,undefined,world.roads),blockers:occluders(world.buildings,data.x||0,data.y||0)};
-    self.postMessage({type:'ready',id:data.id,x:data.x||0,y:data.y||0,heading:data.heading||0,...result,areaLoaded:data.type==='load',origin:world.origin,bbox:world.bbox,radius:world.radius,timestamp:world.timestamp,kinds:world.kinds,prior:world.prior,context:world.context,bytes,provider,cached,ms:performance.now()-start,live:data.live||!!data.center},[...(g?[g.position.buffer,g.normal.buffer,g.uv.buffer,g.style.buffer]:[]),...(f?[f.position.buffer,f.normal.buffer,f.uv.buffer,f.style.buffer]:[]),...(e?[e.surfaces.position.buffer,e.surfaces.normal.buffer,e.surfaces.uv.buffer,e.surfaces.style.buffer,e.trees.buffer]:[])]);
+    at=[data.x||0,data.y||0];const result=stream.update(data.x||0,data.y||0,data.heading||0),g=result.geometry,f=result.far,e=extras(data.x||0,data.y||0,data.type==='load');if(e)result.extras=e;if(!world.placesAttached){attachPlaces(world.buildings,world.places||[]);world.placesAttached=true;}if(data.type==='load')result.bridges=(world.bridges||[]).map(p=>({points:p.points,width:p.width,bounds:p.bounds}));result.labels=labelsAt(data.x||0,data.y||0);
+    self.postMessage({type:'ready',id:data.id,x:data.x||0,y:data.y||0,heading:data.heading||0,...result,areaLoaded:data.type==='load',origin:world.origin,bbox:world.bbox,radius:world.radius,timestamp:world.timestamp,kinds:world.kinds,prior:world.prior,context:world.context,bytes,provider,cached,ms:performance.now()-start,live:data.live||!!data.center},[...(g?[g.position.buffer,g.normal.buffer,g.uv.buffer,g.style.buffer,g.tone.buffer]:[]),...(f?[f.position.buffer,f.normal.buffer,f.uv.buffer,f.style.buffer,f.tone.buffer]:[]),...(e?[e.surfaces.position.buffer,e.surfaces.normal.buffer,e.surfaces.uv.buffer,e.surfaces.style.buffer,e.trees.buffer]:[])]);
   }catch(error){self.postMessage({type:'error',id:data.id,message:error.message,oversized:!!error.oversized,retryMs:error.retryMs||null});}
 };

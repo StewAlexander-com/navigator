@@ -4,6 +4,7 @@ import {areaContext, isCountryside} from './context.js';
 import {climateProfile} from './climate.js';
 import {ShapeUtils, Vector2} from 'three';
 import {BRIDGE, bridgePieces, emitBridge, emitShaped} from './structures.js';
+import {buildingAddress, describeTags, addressPoints, attachAddresses} from './addresses.js';
 
 export const ORIGIN = [-118.2462058, 34.0510824];
 export const BBOX = [34.0477, -118.2490, 34.0538, -118.2417];
@@ -20,6 +21,28 @@ export const LIMITS = Object.freeze({radius: 180, movement: 120, area: 400, area
 // (18.2 m), and from below a roof plane is hidden by its own walls. When even boxes would not fit, boxes may take at most
 // `coverage` of the budget so the nearest buildings keep their detail and only the furthest are left out (and reported).
 export const DETAIL = Object.freeze({facadePoints: 10, facadeTolerance: 1.5, box: 30, coverage: .75, hiddenRoof: 1.65 + 3 * BRIDGE.clearance + 6});
+export const idHash = id => {let h = 2166136261; for (const c of String(id)) {h ^= c.charCodeAt(0); h = Math.imul(h, 16777619);} return (h >>> 0) / 4294967296;};
+// Building variety (v0.1.44), all illustrative and all a pure function of the OSM id, so a building looks the same on
+// every visit. `variant` (1–255, 0 = none) picks the wall tone, window rhythm, roof colour and door colour in the
+// shader; a height that is only a documented default (no height or levels tag) is scaled by one of `heights`, so a
+// street of untagged footprints is not one flat roofline; small homes pick a gable or, one in three, a hipped roof.
+export const VARIETY = Object.freeze({heights: Object.freeze([.86, .93, 1, 1, 1.08, 1.18, 1.3]), hipEvery: 3, hipAspect: 1.6, hipPoints: 8, hipArea: 300});
+export const variantOf = id => 1 + Math.floor(idHash(id) * 255);
+const variedHeight = (h, id) => Math.max(3, h * VARIETY.heights[Math.floor(idHash(`h${id}`) * VARIETY.heights.length)]);
+const isConvex = r => {let sign = 0; for (let i = 0; i < r.length; i++) {const a = r[i], b = r[(i + 1) % r.length], c = r[(i + 2) % r.length], z = (b[0]-a[0]) * (c[1]-b[1]) - (b[1]-a[1]) * (c[0]-b[0]); if (Math.abs(z) < 1e-9) continue; if (sign && Math.sign(z) !== sign) return false; sign = Math.sign(z);} return sign !== 0;};
+// Roof for a small home without a tagged roof: 'gable' (four-point ring), 'hip' (a low pyramid: every third four-point
+// home that is not too long, and convex five- to eight-point homes, which used to be flat), or null (flat).
+export function homeRoof(b) {
+  if (b.style?.kind !== 1 || b.roof || b.flat || b.part || b.rings.length !== 1) return null;
+  const r = b.rings[0], area = ringArea(r);
+  if (r.length === 4) {
+    if (area > 250) return null;
+    const a = Math.hypot(r[1][0]-r[0][0], r[1][1]-r[0][1]), c = Math.hypot(r[2][0]-r[1][0], r[2][1]-r[1][1]);
+    return (b.variant || 0) % VARIETY.hipEvery === 1 && Math.max(a, c) / Math.max(.1, Math.min(a, c)) <= VARIETY.hipAspect ? 'hip' : 'gable';
+  }
+  return r.length <= VARIETY.hipPoints && area <= VARIETY.hipArea && isConvex(r) ? 'hip' : null;
+}
+const hipRise = b => GABLE_RISE * Math.min(b.bounds[2]-b.bounds[0], b.bounds[3]-b.bounds[1]);
 const M = 111319.49079327358;
 // Local metres are east/north of an origin; the origin is the bundled LA point unless a GPS area re-anchors it.
 export const toLocal = ([lng, lat], origin = ORIGIN) => [(lng - origin[0]) * M * Math.cos(origin[1] * Math.PI / 180), (lat - origin[1]) * M];
@@ -129,10 +152,13 @@ export function parseWorld(raw, origin = ORIGIN) {
   for (const {f,rings,bounds,area} of footprints) {
     const landuse=contextLanduse(zones,bounds),nearRoad=landuse?null:nearestRoadClass(bounds,roads);
     const residential=landuse==='residential'||(!landuse&&prior&&residentialRoads.has(nearRoad));
-    const h=height(f.properties,{residential,area,countryside:countryside||context.setting==='town'}),heightDefault=!hasHeightTag(f.properties);
-    buildings.push({rings,bounds,height:h,roof:roofOf(f.properties,h),...(flatHomes&&!f.properties['roof:shape']?{flat:true}:{}),id:f.id,name:String(f.properties.name||'').slice(0,80),info:hasInfoTags(f.properties),kind:placeKind(f.properties),style:buildingStyle(f.properties,{height:h,area,landuse,heightDefault,nearRoad,prior,countryside})});
+    const h0=height(f.properties,{residential,area,countryside:countryside||context.setting==='town'}),heightDefault=!hasHeightTag(f.properties),h=heightDefault?variedHeight(h0,f.id):h0;
+    const addr=buildingAddress(f.properties),what=describeTags(f.properties);
+    buildings.push({rings,bounds,height:h,variant:variantOf(f.id),...(addr?{addr}:{}),...(what?{what}:{}),roof:roofOf(f.properties,h),...(flatHomes&&!f.properties['roof:shape']?{flat:true}:{}),id:f.id,name:String(f.properties.name||'').slice(0,80),info:hasInfoTags(f.properties),kind:placeKind(f.properties),style:buildingStyle(f.properties,{height:h0,area,landuse,heightDefault,nearRoad,prior,countryside})});
   }
   for(const b of buildings)b.frontEdge=storefrontEdge(b,roads);
+  // Addresses (v0.1.44): address nodes in this response, then strict neighbour inference (addresses.js).
+  const addresses=attachAddresses(buildings,addressPoints(features,local),roads);
   // Simple 3D Buildings parts (v0.1.32): each `building:part` is its own extrusion from min_height (or
   // building:min_level × 3.2 m) to its height, with its own roof shape, styled like the outline that contains it. An
   // outline with parts is not drawn itself (the parts are), but keeps its role for labels, the indoor hint and the far
@@ -150,7 +176,7 @@ export function parseWorld(raw, origin = ORIGIN) {
       const h = height(f.properties, {}), min = minHeight(f.properties, h);
       if (h - min < .5) continue;
       if (owner) {owner.hasParts = true; (owner.partList ||= []);}
-      const part = {rings, bounds, height: h, minHeight: min, roof: roofOf(f.properties, h - min), id: f.id, part: true, style: owner?.style || buildingStyle(f.properties, {height: h, area: ringArea(pts), heightDefault: !hasHeightTag(f.properties)}), frontEdge: -1};
+      const part = {rings, bounds, height: h, minHeight: min, roof: roofOf(f.properties, h - min), id: f.id, part: true, variant: owner?.variant ?? variantOf(f.id), style: owner?.style || buildingStyle(f.properties, {height: h, area: ringArea(pts), heightDefault: !hasHeightTag(f.properties)}), frontEdge: -1};
       parts.push(part); owner?.partList.push(part);
     }
   }
@@ -158,7 +184,7 @@ export function parseWorld(raw, origin = ORIGIN) {
   if (!buildings.length && !roads.length) throw new Error('No usable buildings or roads returned.');
   const kinds=BUILDING_STYLES.map(()=>0);for(const b of buildings)kinds[b.style.kind]++;
   const extras = parseExtras(features, origin, buildings, {context, roads});
-  return {buildings, parts, bridges, roads, origin, kinds, prior, context, areas: extras.areas, trees: extras.trees, places: extras.places, timestamp: raw.osm3s?.timestamp_osm_base || null};
+  return {buildings, parts, bridges, roads, origin, kinds, prior, context, addresses, areas: extras.areas, trees: extras.trees, places: extras.places, timestamp: raw.osm3s?.timestamp_osm_base || null};
 }
 function distanceToBox(b, x, y) {return Math.hypot(Math.max(b[0]-x, 0, x-b[2]), Math.max(b[1]-y, 0, y-b[3]));}
 // Gable over a four-point ring: ridge along the longer axis at `h + 0.29 × short side` (about a 30° pitch), two sloped
@@ -188,7 +214,6 @@ export function gableRoof(ring, h, triangle) {
 // (a windowless box, 35 % of the footprint's extent, 4.5 m tall), or both. Only where the inset stays inside the
 // footprint; like the windows, these are illustrative, not surveyed.
 export const TOWER = Object.freeze({height: 45, maxPoints: 40, setback: .86, inset: .78, penthouse: .35, penthouseHeight: 4.5});
-const idHash = id => {let h = 2166136261; for (const c of String(id)) {h ^= c.charCodeAt(0); h = Math.imul(h, 16777619);} return (h >>> 0) / 4294967296;};
 export function towerCrown(b) {
   if (b.part || b.hasParts || b.roof || b.height < TOWER.height || b.rings.length !== 1 || b.rings[0].length > TOWER.maxPoints) return null;
   const r = b.rings[0], cx = r.reduce((s, p) => s + p[0], 0) / r.length, cy = r.reduce((s, p) => s + p[1], 0) / r.length;
@@ -201,8 +226,8 @@ export function towerCrown(b) {
   return setback || penthouse ? {setback, penthouse} : null;
 }
 export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
-  const pos = [], normal = [], uv = [], styles=[];let code=0,floor=32;
-  function triangle(a,b,c,n,ta=[0,0],tb=[0,0],tc=[0,0]) {pos.push(...a,...b,...c); normal.push(...n,...n,...n); uv.push(...ta,...tb,...tc);styles.push(code,floor,code,floor,code,floor);}
+  const pos = [], normal = [], uv = [], styles=[], tones=[];let code=0,floor=32,tone=0;
+  function triangle(a,b,c,n,ta=[0,0],tb=[0,0],tc=[0,0]) {pos.push(...a,...b,...c); normal.push(...n,...n,...n); uv.push(...ta,...tb,...tc);styles.push(code,floor,code,floor,code,floor);tones.push(tone,tone,tone);}
   // Walls of every ring from z0 to z1 (uv keeps the façade grid continuous with height), then a roof at z1: flat,
   // or a pyramid of `rise` over the ring's centroid.
   function walls(b, rings, z0, z1, front = true) {
@@ -244,7 +269,7 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
     if (count >= budget.buildings) break;
     const room = budget.vertices - pos.length / 3;
     if (room < DETAIL.box) break;
-    let rings = b.rings;code=b.style?.kind||0;floor=Math.round((b.style?.floorHeight||3.2)*10);
+    let rings = b.rings;code=b.style?.kind||0;floor=Math.round((b.style?.floorHeight||3.2)*10);tone=b.variant||0;
     const base = b.minHeight || 0, top = b.height;
     if (full + reserveFacade > room) {
       // Façade or box: walls and a flat top only, no storefront edge, gable or crown.
@@ -256,7 +281,9 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
     const crown = towerCrown(b);
     // Illustrative gable on small rectangular homes (four-point outer ring, ≤ 250 m², not `flat`); a tagged gabled
     // roof on any four-point ring uses the same gable. Everything else: pyramid when tagged, otherwise flat.
-    if (rings.length === 1 && rings[0].length === 4 && ((b.style?.kind===1 && !b.roof && !b.flat && ringArea(rings[0])<=250) || b.roof?.shape === 'gable')) {walls(b, rings, base, top); gableRoof(rings[0], top, triangle);}
+    const home = homeRoof(b);
+    if (rings.length === 1 && rings[0].length === 4 && (home === 'gable' || b.roof?.shape === 'gable')) {walls(b, rings, base, top); gableRoof(rings[0], top, triangle);}
+    else if (home === 'hip') {walls(b, rings, base, top); roof(rings, top, hipRise(b));}
     else if (crown?.setback) {
       const split = base + (top - base) * TOWER.setback;
       walls(b, rings, base, split); roof(rings, split); walls(b, [crown.setback], split, top, false);
@@ -270,7 +297,7 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
     }
     count++;
   }
-  return {position: new Float32Array(pos), normal: new Float32Array(normal), uv: new Float32Array(uv), style:new Uint8Array(styles), count, facades, boxes, simplified: facades + boxes, omitted: candidates.length-count};
+  return {position: new Float32Array(pos), normal: new Float32Array(normal), uv: new Float32Array(uv), style:new Uint8Array(styles), tone:new Uint8Array(tones), count, facades, boxes, simplified: facades + boxes, omitted: candidates.length-count};
 }
 // Prototype G far field. Each building becomes a flat-shaded silhouette prism: its outer ring simplified (Visvalingam,
 // dropping corners that enclose less than `tolerance`² m², at most `maxPoints` corners), walls plus a flat roof, no holes,
@@ -288,8 +315,8 @@ export function simplifyRing(ring, tolerance = 1.5, maxPoints = 10) {
   return r;
 }
 export function buildImpostors(world, budget = {vertices: 3000, buildings: Infinity}, {tolerance = 1.5, maxPoints = 10} = {}) {
-  const pos = [], normal = [], uv = [], styles = []; let code = 0;
-  const triangle = (a, b, c, n) => {pos.push(...a, ...b, ...c); normal.push(...n, ...n, ...n); uv.push(0,0,0,0,0,0); styles.push(code,32,code,32,code,32);};
+  const pos = [], normal = [], uv = [], styles = [], tones = []; let code = 0, tone = 0;
+  const triangle = (a, b, c, n) => {pos.push(...a, ...b, ...c); normal.push(...n, ...n, ...n); uv.push(0,0,0,0,0,0); styles.push(code,32,code,32,code,32); tones.push(tone,tone,tone);};
   let count = 0, fallback = 0;
   // Walls from z0 to z1 and a cap: `roof` triangles, null (triangulate), or 'pyramid' rising `rise` over the centroid.
   function prism(ring, roof, z0, z1, rise = 0) {
@@ -311,7 +338,7 @@ export function buildImpostors(world, budget = {vertices: 3000, buildings: Infin
   for (const b of outlines) {
     reserveBox -= DETAIL.box;
     if (count >= budget.buildings || pos.length / 3 + DETAIL.box > budget.vertices) break;
-    code = b.style?.kind || 0;
+    code = b.style?.kind || 0; tone = b.variant || 0;
     if (pos.length / 3 + 2 * DETAIL.box + reserveBox > budget.vertices) {const [a, c, d, e] = b.bounds; prism([[a,c],[d,c],[d,e],[a,e]], [[0,1,2],[0,2,3]], 0, b.height); fallback++; count++; continue;}
     // Spires, domes and minarets are skyline shapes too: shaped buildings keep their massing, at fewer segments.
     if (b.style?.shape && pos.length / 3 + 700 <= budget.vertices && emitShaped(b, emit, 8)) {count++; continue;}
@@ -334,7 +361,7 @@ export function buildImpostors(world, budget = {vertices: 3000, buildings: Infin
     }
     count++;
   }
-  return {position: new Float32Array(pos), normal: new Float32Array(normal), uv: new Float32Array(uv), style: new Uint8Array(styles), count, fallback, omitted: outlines.length - count};
+  return {position: new Float32Array(pos), normal: new Float32Array(normal), uv: new Float32Array(uv), style: new Uint8Array(styles), tone: new Uint8Array(tones), count, fallback, omitted: outlines.length - count};
 }
 // Ground surfaces and trees from the same OSM response (v0.1.19; every green cover since v0.1.36). Surface codes,
 // shared with the road shader: 1 grass/park/garden/pitch/meadow, 2 wood/forest, 3 water (lakes, riverbanks, and rivers,

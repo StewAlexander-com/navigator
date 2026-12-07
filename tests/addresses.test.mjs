@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ADDRESS,normStreet,buildingAddress,describeTags,addressPointsRaw,attachAddresses,buildingLabel,reverseLookup,compareAddress,wikiSummary} from '../src/addresses.js';
+const box=(id,x,y,w,h,extra={})=>({id,rings:[[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]],bounds:[x,y,x+w,y+h],height:6.5,style:{kind:1},...extra});
+const osm=(num,street='Oak Street')=>({addr:{num:String(num),street,src:'osm'}});
+// Oak Street runs east along y = 0; houses 10 m deep sit 8 m north of it, 20 m apart.
+const oak={name:'Oak Street',highway:'residential',points:[[-200,0],[200,0]]};
+const house=(k,extra={})=>box(`way/${k}`,k*20,8,12,10,extra);
+test('street names compare by their words; a street alone is not an address; OSM use and type become a description',()=>{
+ assert.equal(normStreet('S. Main St.'),normStreet('South Main Street'));assert.notEqual(normStreet('North Main Street'),normStreet('South Main Street'));
+ assert.deepEqual(buildingAddress({'addr:housenumber':'232','addr:street':'East 2nd Street'}),{num:'232',street:'East 2nd Street',src:'osm'});assert.equal(buildingAddress({'addr:street':'East 2nd Street'}),null);
+ assert.deepEqual(describeTags({building:'yes',amenity:'fire_station'}),{type:'Fire station'});assert.deepEqual(describeTags({building:'retail',shop:'bakery',brand:'Panera'}),{title:'Panera',type:'Bakery shop'});
+ assert.deepEqual(describeTags({building:'warehouse'}),{type:'Warehouse'});assert.equal(describeTags({building:'yes'}),null);
+});
+test('address nodes label the footprint that holds them; several become a range; the building\'s own tags win',()=>{
+ const b=[house(0),house(1),house(2,osm(9))];
+ const points=addressPointsRaw({elements:[{type:'node',id:1,lat:0,lon:0,tags:{'addr:housenumber':'5','addr:street':'Oak Street'}},{type:'node',id:2,lat:0,lon:0,tags:{name:'x'}}]},()=>[6,12]);
+ assert.deepEqual(points,[{x:6,y:12,num:'5',street:'Oak Street'}]);
+ const stats=attachAddresses(b,[...points,{x:22,y:10,num:'7',street:'Oak Street'},{x:30,y:19,num:'11',street:'Oak Street'},{x:45,y:10,num:'99',street:'Oak Street'},{x:500,y:500,num:'1',street:'Far Street'}],[],{numbers:false,streets:false});
+ assert.equal(stats.nodes,2);assert.equal(stats.tagged,1);assert.equal(b[0].addr.num,'5');assert.equal(b[0].addr.src,'node');
+ assert.equal(b[1].addr.num,'7–11','a node up to 2 m outside the outline (an entrance) still counts');assert.equal(b[1].addr.count,2);assert.equal(b[2].addr.num,'9');assert.equal(b[2].addr.src,'osm');
+ assert.equal(buildingLabel(b[1]).name,'7–11 Oak Street');assert.match(buildingLabel(b[1]).basis,/2 OpenStreetMap address points/);
+});
+test('a house number is inferred only from a confirmed run with exactly one gap; it can be switched off',()=>{
+ const row=()=>[house(0,osm(101)),house(1,osm(103)),house(2),house(3,osm(107)),house(4,osm(109))];
+ let b=row();assert.equal(ADDRESS.infer.numbers,true);
+ attachAddresses(b,[],[oak]);assert.equal(b[2].addr.num,'105','on by default');
+ b=row();attachAddresses(b,[],[oak],{numbers:false,streets:true});assert.equal(b[2].addr.src,'street','switched off: the street only');
+ b=row();const stats=attachAddresses(b,[],[oak],{numbers:true,streets:true});assert.equal(stats.inferred,1);assert.deepEqual(b[2].addr,{num:'105',street:'Oak Street',src:'inferred',basis:['103','107']});
+ const label=buildingLabel(b[2]);assert.equal(label.name,'≈ 105 Oak Street');assert.equal(label.tier,'inferred');assert.match(label.basis,/Not in OpenStreetMap/);
+ // Running again (more address nodes arrived) redoes the inference instead of stacking on it.
+ attachAddresses(b,[],[oak],{numbers:true,streets:true});assert.equal(b[2].addr.num,'105');
+ const refuse=(why,list,roads=[oak],points=[])=>{attachAddresses(list,points,roads,{numbers:true,streets:false});assert.equal(list.find(x=>x.id==='way/2').addr,undefined,why);};
+ refuse('no third neighbour confirms the step',[house(1,osm(103)),house(2),house(3,osm(107))]);
+ refuse('two numbers are missing, not one',[house(0,osm(101)),house(1,osm(103)),house(2),house(3,osm(109)),house(4,osm(111))]);
+ refuse('the neighbours are on another street',[house(0,osm(101,'Elm Street')),house(1,osm(103,'Elm Street')),house(2),house(3,osm(107,'Elm Street')),house(4,osm(109,'Elm Street'))]);
+ refuse('another building sits in the gap',[house(0,osm(101)),house(1,osm(103)),house(2),box('way/9',52,8,6,8),house(3,osm(107)),house(4,osm(109))]);
+ refuse('the number is already used nearby',[house(0,osm(101)),house(1,osm(103)),house(2),house(3,osm(107)),house(4,osm(109)),box('way/8',40,-30,12,10,osm(105))]);
+ refuse('a loose address point is beside it',row(),[oak],[{x:46,y:30,num:'105A',street:'Oak Street'}]);
+ refuse('a corner lot: a second street is as close',row(),[oak,{name:'Elm Street',highway:'residential',points:[[46,-100],[46,100]]}]);
+ refuse('uneven spacing',[house(0,osm(101)),house(1,osm(103)),box('way/2',58,8,12,10),house(3,osm(107)),house(4,osm(109))].map((x,i)=>i===3?box('way/3',130,8,12,10,osm(107)):i===4?box('way/4',150,8,12,10,osm(109)):x));
+ // A garage between two houses is not addressable and does not break the run.
+ b=[house(0,osm(101)),house(1,osm(103)),house(2),box('way/9',54,10,5,5,{style:{kind:5}}),house(3,osm(107)),house(4,osm(109))];attachAddresses(b,[],[oak],{numbers:true,streets:false});assert.equal(b[2].addr.num,'105');
+});
+test('street-only labels: one clearly nearest named street, never an alley, never a shed, never a corner',()=>{
+ const elm={name:'Elm Street',highway:'residential',points:[[90,-100],[90,100]]},alley={name:'Frank Court',highway:'service',points:[[-200,46],[200,46]]};
+ const b=[house(0),house(4),box('way/20',0,-30,4,4),box('way/21',0,110,12,10),box('way/22',0,35,12,10)];
+ attachAddresses(b,[],[oak,elm,alley]);
+ assert.deepEqual(b[0].addr,{num:'',street:'Oak Street',src:'street'});assert.equal(buildingLabel(b[0]).tier,'street');
+ assert.equal(b[1].addr,undefined,'10 m from Elm Street and 8 m from Oak Street: a corner');assert.equal(b[2].addr,undefined,'a 16 m² shed');
+ assert.equal(b[3].addr,undefined,'more than 60 m from any named street');assert.equal(b[4].addr,undefined,'nearest named way is a service alley');
+ const off=[house(0)];attachAddresses(off,[],[oak],{numbers:false,streets:false});assert.equal(off[0].addr,undefined);
+});
+test('the online check compares the label with Nominatim and says how sure the match is',async()=>{
+ let url,opts;const reply=body=>async(u,o)=>{url=u;opts=o;return {ok:true,json:async()=>body};};
+ const found=await reverseLookup([-79.267,36.0957],undefined,reply({lat:'36.0957',lon:'-79.267',osm_type:'way',osm_id:42,category:'building',type:'house',address:{house_number:'105',road:'Oak St',town:'Mebane',state:'North Carolina',postcode:'27302'}}));
+ assert.match(url,/^https:\/\/nominatim\.openstreetmap\.org\/reverse\?format=jsonv2&addressdetails=1&zoom=18&lat=36\.095700&lon=-79\.267000$/);assert.equal(opts.cache,'no-store');assert.equal(opts.credentials,'omit');
+ assert.deepEqual(found,{num:'105',street:'Oak St',name:'',kind:'Building · House',place:'Mebane, North Carolina, 27302',element:'way/42',metres:0});
+ assert.equal(compareAddress({address:'105 Oak Street',num:'105',street:'Oak Street'},found,'way/42').verdict,'confirmed');
+ assert.match(compareAddress({address:'105 Oak Street',num:'105',street:'Oak Street'},found,'way/42').text,/same map object/);
+ assert.equal(compareAddress({address:'103 Oak Street',num:'103',street:'Oak Street'},found).verdict,'differs');
+ assert.equal(compareAddress({address:'101–109 Oak Street',num:'101–109',street:'Oak Street'},found).verdict,'confirmed','inside a range');
+ const street=compareAddress({address:'Oak Street',num:'',street:'Oak Street'},{...found,metres:30,element:'way/7'},'way/42');assert.equal(street.verdict,'street');assert.match(street.text,/number as 105 .*about 30 m away, so it may belong to a neighbour/);
+ assert.equal(compareAddress({address:'Oak Street',num:'',street:'Oak Street'},{...found,street:'Elm Street'}).verdict,'differs');
+ assert.equal(compareAddress({address:''},found).verdict,'found');assert.equal(compareAddress({address:'1 A'},null).verdict,'none');assert.equal(compareAddress({address:'1 A'},{num:'',street:''}).verdict,'none');
+ await assert.rejects(reverseLookup([NaN,1],undefined,reply({})),/No position/);await assert.rejects(reverseLookup([1,1],undefined,async()=>({ok:false,status:429})),/429/);
+ const wiki=await wikiSummary('en:Bradbury Building',undefined,reply({description:'historic building in Los Angeles',content_urls:{desktop:{page:'https://en.wikipedia.org/wiki/Bradbury_Building'}}}));
+ assert.equal(url,'https://en.wikipedia.org/api/rest_v1/page/summary/Bradbury_Building');assert.deepEqual(wiki,{text:'Historic building in Los Angeles',url:'https://en.wikipedia.org/wiki/Bradbury_Building'});
+ assert.equal(await wikiSummary('evil.example/x:Title',undefined,reply({})),null,'only a language code may form the host');
+});
+test('bundled data: Los Angeles gains address labels from tags and nodes; Mebane, with no addresses in OSM, gets street labels only',async()=>{
+ const fs=await import('node:fs');const {parseWorld}=await import('../src/world.js');
+ const tiers=w=>{const t={};for(const b of w.buildings){const k=buildingLabel(b)?.tier||'none';t[k]=(t[k]||0)+1;}return t;};
+ const la=parseWorld(JSON.parse(fs.readFileSync(new URL('../public/osm-snapshot.json',import.meta.url))));
+ assert.equal(la.addresses.tagged,56);assert.ok(la.addresses.nodes>=8,`${la.addresses.nodes}`);assert.equal(la.addresses.inferred,0);
+ const t=tiers(la);assert.ok((t.none||0)<=la.buildings.length*.1,JSON.stringify(t));assert.ok(t.address>=20);
+ const m=parseWorld(JSON.parse(fs.readFileSync(new URL('./fixtures/mebane-800m.json',import.meta.url))),[-79.2670,36.0957]);
+ assert.equal(m.addresses.tagged+m.addresses.nodes+m.addresses.inferred,0);assert.ok(m.addresses.streets>=60,`${m.addresses.streets}`);
+ assert.ok(m.buildings.every(b=>!b.addr||b.addr.src==='street'));
+});

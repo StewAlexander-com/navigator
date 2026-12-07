@@ -14,6 +14,7 @@ import {place, placedRect, overlapCount, intersects} from './layout.js';
 import {standingHeight} from './structures.js';
 import {parseCoordinates,searchPlaces,searchLandmarks,formatPoint,roadStart} from './places.js';
 import {visibleLabels,infoRows,fetchInfo,LABELS} from './building-labels.js';
+import {reverseLookup,compareAddress,wikiSummary,ADDRESS} from './addresses.js';
 import {WAYDATA,PIN_COLORS,SIGN,findJunctions,pickSignposts,nextCrossing,pinPose,formatDistance} from './wayfinding-data.js';
 import './style.css';
 
@@ -89,7 +90,8 @@ labels.slots=new Map();labels.pose=null;
 // landmark names on screen (their screen points kept for tap picking); this session's discoveries (food/landmark ids
 // and street names) and the trail as lng/lat, in memory only.
 const way={junctions:[],junctionRoads:null,signKey:'',pinKey:'',screen:[],visited:new Map(),streets:new Set(),trail:[]};
-function pillElement(){const el=document.createElement('div');el.className='building-pill';el.innerHTML='<span></span><button type="button" aria-label="Building details">i</button>';el.querySelector('button').onclick=e=>{e.stopPropagation();openBuilding(el.dataset.info,el.dataset.name,el.querySelector('button'));};$('building-pills').append(el);return el;}
+// The whole pill is the tap target (v0.1.44); the round "i" stays as the visible cue and the keyboard target.
+function pillElement(){const el=document.createElement('div');el.className='building-pill';el.innerHTML='<span class="pill-text"><b></b><small hidden></small></span><button type="button" aria-label="Building details">i</button>';el.onclick=e=>{e.stopPropagation();const v=labels.slots.get(el.dataset.id)?.v;if(v)openBuilding(el.dataset.info,v.name,el.querySelector('button'),v);};$('building-pills').append(el);return el;}
 function syncBuildingPills(force=false){
  const now=performance.now(),fast=positioning.state.mode==='gps'&&(gps.speed??0)>PILL.maxSpeed;
  const pose=`${player.x.toFixed(1)},${player.y.toFixed(1)},${Math.round(player.heading/2)},${labels.anchors.length}`;
@@ -98,8 +100,8 @@ function syncBuildingPills(force=false){
  labels.pose=ready&&!fast?pose:null;labels.visible=candidates;
  const seen=new Set();
  for(const v of candidates){seen.add(v.id);let slot=labels.slots.get(v.id);
-  if(!slot){if(labels.slots.size>=LABELS.shown+LABELS.special+2)continue;slot={el:pillElement(),first:now,shown:false};labels.slots.set(v.id,slot);
-   const el=slot.el;el.dataset.id=v.id;el.dataset.info=v.infoId||v.id;el.dataset.name=v.name;el.querySelector('span').textContent=v.name;el.title=v.name;el.querySelector('button').hidden=!v.info;el.classList.toggle('plain',!v.info);el.classList.toggle('food',v.special==='food');el.classList.toggle('landmark',v.special==='landmark');}
+  if(!slot){if(labels.slots.size>=LABELS.shown+LABELS.special+4)continue;slot={el:pillElement(),first:now,shown:false};labels.slots.set(v.id,slot);
+   const el=slot.el;el.dataset.id=v.id;el.dataset.info=v.infoId||v.id;el.dataset.name=v.name;el.querySelector('b').textContent=v.name;const sub=el.querySelector('small');sub.textContent=v.sub||'';sub.hidden=!v.sub;el.title=[v.name,v.sub,v.basis].filter(Boolean).join(' · ');el.classList.toggle('inferred',v.tier==='inferred'||v.tier==='street');el.classList.toggle('minor',v.tier==='type'||v.tier==='street');el.classList.toggle('food',v.special==='food');el.classList.toggle('landmark',v.special==='landmark');}
   slot.v=v;slot.last=now;if(!slot.shown&&now-slot.first>=PILL.debounce)slot.shown=true;}
  let waiting=false;
  for(const [id,slot] of labels.slots){if(seen.has(id)){if(!slot.shown)waiting=true;continue;}if(!fast&&now-slot.last<PILL.grace){waiting=true;continue;}slot.el.remove();labels.slots.delete(id);}
@@ -107,39 +109,66 @@ function syncBuildingPills(force=false){
  clearTimeout(labels.timer);labels.timer=waiting?setTimeout(()=>{syncBuildingPills();map.triggerRepaint();},150):0;
  map.triggerRepaint();
 }
-// Per frame: project each shown pill; off-screen ones fade; the layout resolver keeps plain names off the HUD and the
-// street pill, and a food/landmark name that would have to move or shrink to fit is hidden rather than displaced.
+// Per frame: project each shown pill; off-screen ones fade. Pills are placed best first (food/landmarks, then by rank),
+// shrink with distance (to 70 % at 70 m), and one that would have to move more than a little or shrink further to
+// clear the HUD, the street pill or a better label is hidden rather than displaced: it would no longer read as
+// belonging to its wall.
 function placeBuildingPills(project){
  const pins=[],taken=[...overlays.obstacles,...(overlays.street?[overlays.street.rect]:[])],view={width:innerWidth,height:innerHeight};
- for(const slot of labels.slots.values()){const {el,v}=slot;let on=slot.shown;
+ const order=[...labels.slots.values()].sort((a,b)=>!!b.v.special-!!a.v.special||(a.v.score??a.v.d)-(b.v.score??b.v.d));
+ for(const slot of order){const {el,v}=slot;let on=slot.shown;
   const a=on?project(v.x,v.y,v.z):null;if(on&&(!a.visible||a.x<20||a.x>innerWidth-20||a.y<20||a.y>innerHeight-20))on=false;
-  if(on){const w=el.offsetWidth||140,h=el.offsetHeight||34,rect={x:a.x-w/2,y:a.y-h/2,w,h},p=place(rect,taken,view);
-   // A food/landmark name may be nudged up to 48 px off its wall to clear the HUD; further (or shrunk) it would no
-   // longer read as belonging to that wall, so it hides instead.
-   if(v.special&&(p.scale<1||Math.abs(p.y-rect.y)>48))on=false;else{el.style.left=a.x+'px';el.style.top=(p.y+h/2)+'px';el.style.scale=p.scale<1?String(p.scale):'';taken.push(placedRect(rect,p));}}
+  if(on){const k=v.special?1:Math.max(.7,Math.min(1,1.06-v.d/190)),w=(el.offsetWidth||140)*k,h=(el.offsetHeight||34)*k,rect={x:a.x-w/2,y:a.y-h/2,w,h},p=place(rect,taken,view);
+   if(p.scale<1||Math.abs(p.y-rect.y)>(v.special?48:28))on=false;else{el.style.left=a.x+'px';el.style.top=(p.y+h/2)+'px';el.style.scale=k<1?k.toFixed(2):'';taken.push(placedRect(rect,p));}}
   el.classList.toggle('on',on);if(on&&v.special)pins.push(v);}
  placePins(pins,project);
 }
 // One pin on the pavement under each food/landmark name that is actually on screen (at most LABELS.special), so a
 // name reads as belonging to a place in the street; nothing new competes with the names for screen space.
 function placePins(pins,project){
- const list=pins.map(v=>{const d=Math.hypot(v.x-player.x,v.y-player.y),{s,lift,head}=pinPose(d);return {id:v.infoId||v.id,name:v.name,x:v.x+v.nx*.8,y:v.y+v.ny*.8,s,lift,head,kind:v.special,visited:way.visited.has(v.infoId||v.id)};});
+ const list=pins.map(v=>{const d=Math.hypot(v.x-player.x,v.y-player.y),{s,lift,head}=pinPose(d);return {id:v.infoId||v.id,name:v.name,x:v.x+v.nx*.8,y:v.y+v.ny*.8,s,lift,head,kind:v.special,visited:way.visited.has(v.infoId||v.id),v};});
  way.screen=list.map(p=>{const a=project(p.x,p.y,p.head);return a.visible?{p,x:a.x,y:a.y}:null;}).filter(Boolean);
  const key=list.map(p=>`${p.id}:${p.s.toFixed(2)}:${p.visited}`).join(';');if(key!==way.pinKey){way.pinKey=key;worldLayer.setBeacons(list);}
 }
-async function openBuilding(id,name,button=null){
- if(labels.info?.id===id)return;closeBuilding();stop();if(button)button.disabled=true;const controller=new AbortController();labels.info={controller,id,x:player.x,y:player.y,button};
- $('building-title').textContent=name;$('building-info').replaceChildren();$('building-status').textContent='Loading details from OpenStreetMap…';$('building-osm').removeAttribute('href');$('building-dialog').show();
- try{const {tags,url}=await fetchInfo(id,controller.signal);if(labels.info?.controller!==controller)return;$('building-osm').href=url;const rows=infoRows(tags);
-  $('building-status').textContent=rows.length?'':'OpenStreetMap has no further details for this building.';
-  // The six most useful rows first; the rest wait behind one "More" tap so the card stays short.
-  const render=list=>list.flatMap(([label,value,href])=>{const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;if(href){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=value;dd.append(a);}else dd.textContent=value;return[dt,dd];});
-  $('building-info').replaceChildren(...render(rows.slice(0,6)));
-  if(rows.length>6){const more=document.createElement('button');more.type='button';more.className='building-more';more.textContent=`More (${rows.length-6})`;more.onclick=()=>{more.remove();$('building-info').append(...render(rows.slice(6)));};$('building-info').after(more);labels.info.more=more;}}
- catch(error){if(error.name!=='AbortError'&&labels.info?.controller===controller)$('building-status').textContent=`Details unavailable: ${error.message}`;}
+// The card never waits for the network. It opens with what this device already knows (the label, its address and
+// where that came from), then, when online, checks three sources side by side and adds each answer as it arrives:
+// the OSM element's tags, a Nominatim reverse lookup compared against the label's address, and a one-line Wikipedia
+// description when OSM links one. Offline, or when a source fails or times out, the card just says so.
+const dlRows=list=>list.flatMap(([label,value,href])=>{const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;if(href){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=value;dd.append(a);}else dd.textContent=value;return[dt,dd];});
+function openBuilding(id,name,button=null,v=null){
+ if(labels.info?.id===id)return;closeBuilding();stop();if(button)button.disabled=true;const controller=new AbortController(),info=labels.info={controller,id,x:player.x,y:player.y,button,pending:0,timer:0};
+ const live=()=>labels.info===info,osm=/^(way|relation|node)\/\d+$/.test(String(id)),inferred=v?.src==='inferred'||v?.src==='street';
+ $('building-title').textContent=name;$('building-osm').hidden=!osm;if(osm)$('building-osm').href=`https://www.openstreetmap.org/${id}`;
+ const local=[];
+ if(v?.address)local.push([v.src==='street'?'Street':'Address',v.address+(inferred?' (inferred)':'')]);
+ if(v?.basis)local.push(['Source',v.basis]);else if(v?.address)local.push(['Source','OpenStreetMap address tags on this building.']);
+ if(v?.type)local.push(['Type',v.type]);
+ $('building-info').replaceChildren(...dlRows(local));$('building-dialog').show();
+ const status=$('building-status'),check=$('building-check');check.className='subtle';check.textContent='';
+ if(navigator.onLine===false){status.textContent='Offline: showing only what is already on this device. Nothing was checked online.';return;}
+ status.textContent='Checking online sources…';
+ const done=()=>{if(!live())return;if(--info.pending<=0){clearTimeout(info.timer);status.textContent=info.failed?(info.got?'Some online sources did not answer.':'Online sources did not answer; this is what the device already had.'):'';}};
+ const task=async run=>{info.pending++;try{await run();if(live())info.got=true;}catch(error){if(error.name!=='AbortError'||controller.signal.reason==='timeout')info.failed=true;}finally{done();}};
+ // One deadline for the whole check; closing the card aborts it sooner.
+ info.timer=setTimeout(()=>controller.abort('timeout'),ADDRESS.timeoutMs);
+ if(v&&Number.isFinite(v.px))task(async()=>{
+  const found=await reverseLookup(toLngLat(v.px,v.py,area.origin),controller.signal);if(!live())return;
+  const result=compareAddress(v,found,osm?id:null);check.textContent=result.text;check.className=`subtle check-${result.verdict}`;
+  const extra=[];if(found?.name&&found.name!==name)extra.push(['Nominatim name',found.name]);if(found?.kind)extra.push(['Nominatim type',found.kind]);if(found?.place)extra.push(['Place',found.place]);
+  $('building-info').append(...dlRows(extra));});
+ if(osm)task(async()=>{
+  const {tags}=await fetchInfo(id,controller.signal);if(!live())return;
+  // Rows the card already shows from the label are not repeated; the six most useful first, the rest behind "More".
+  const rows=infoRows(tags).filter(r=>!(r[0]==='Address'&&v?.address&&v.src!=='street'&&!inferred));
+  $('building-info').append(...dlRows(rows.slice(0,6)));
+  if(rows.length>6){const more=document.createElement('button');more.type='button';more.className='building-more';more.textContent=`More (${rows.length-6})`;more.onclick=()=>{more.remove();$('building-info').append(...dlRows(rows.slice(6)));};$('building-info').after(more);info.more=more;}
+  if(tags.wikipedia){const wiki=await wikiSummary(tags.wikipedia,controller.signal);if(wiki&&live())$('building-info').append(...dlRows([['About',wiki.text,wiki.url]]));}});
+ if(!info.pending){clearTimeout(info.timer);status.textContent='';}
 }
-// Closing drops everything the pop-up downloaded.
-function closeBuilding(){if(labels.info){labels.info.controller.abort();if(labels.info.button)labels.info.button.disabled=false;labels.info.more?.remove();labels.info=null;}$('building-info').replaceChildren();$('building-status').textContent='';$('building-osm').removeAttribute('href');if($('building-dialog').open)$('building-dialog').close();}
+// Closing scrubs the card: in-flight requests are aborted, every row and link is removed, and the only reference to
+// what was fetched (labels.info) is dropped. Requests are made with cache: 'no-store', so nothing stays in the HTTP
+// cache either, and the service worker only ever stores the app's own files.
+function closeBuilding(){if(labels.info){clearTimeout(labels.info.timer);labels.info.controller.abort();if(labels.info.button)labels.info.button.disabled=false;labels.info.more?.remove();labels.info=null;}$('building-info').replaceChildren();$('building-status').textContent='';$('building-check').textContent='';$('building-check').className='subtle';$('building-title').textContent='';$('building-osm').removeAttribute('href');if($('building-dialog').open)$('building-dialog').close();}
 function locate(){if(!gps.target||positioning.state.mode!=='gps')return;worker.postMessage({type:'locate',id:++indoor.id,x:gps.target[0],y:gps.target[1],origin:area.origin});}
 function showIndoor(){const v=indoor.verdict,show=!!v&&positioning.state.mode==='gps';$('indoor-pill').hidden=!show;if(show){$('indoor-text').textContent=v.text;$('indoor-meta').textContent=`GPS HINT · ${v.level==='likely'?'HIGH':'LOW'} CONFIDENCE · ±${Math.round(v.accuracy)} m`;}scheduleLayout();}
 // Driving-speed position track (alpha-beta filter on receiver timestamps); walking pace returns the raw fix.
@@ -301,6 +330,7 @@ worker.onmessage=({data})=>{
   if(verdict){indoor.verdict=verdict;indoor.misses=0;}else if(++indoor.misses>=INDOOR.holdFixes)indoor.verdict=null;
   showIndoor();return;
  }
+ if(data.type==='labels'){if(ready&&data.labels){for(const slot of labels.slots.values())slot.el.remove();labels.slots.clear();labels.anchors=data.labels.anchors;labels.blockers=data.labels.blockers;labels.pose=null;syncBuildingPills(true);}return;}
  if(data.type==='extras'){if(ready&&data.extras){worldLayer.setSurfaces(data.extras.surfaces);worldLayer.setTrees(data.extras.trees);metrics.extras={areas:data.extras.areaCount,trees:data.extras.treeCount,mapped:data.extras.mappedTrees};}return;}
  if(data.type==='progress'){
   if(data.task==='prefetch'?data.id===gps.prefetchId:data.id===requestId)updateProgress(data.task==='prefetch'?'prefetch':'area',{bytes:data.bytes??null,total:data.total??null,detail:PHASES[data.phase]??''});
@@ -452,7 +482,7 @@ $('map').addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)retu
  player.pitch=Math.max(-20,Math.min(4,player.pitch-(e.clientY-drag.y)*.12));drag.x=e.clientX;drag.y=e.clientY;camera();updateUI();drawMini();start();});
 // A short tap with little movement on a street-level pin (within 44 px of it) opens that place's details card.
 function endLook(e){if(!drag||e.pointerId!==drag.id)return;const tap=e.type==='pointerup'&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<8&&performance.now()-drag.t<500;drag=null;applyMode();start();
- if(!tap)return;let best=null;for(const s of way.screen){const d=Math.hypot(e.clientX-s.x,e.clientY-Math.min(Math.max(e.clientY,s.y-14),s.y+40));if(d<44&&(!best||d<best.d))best={d,p:s.p};}if(best)openBuilding(best.p.id,best.p.name);}
+ if(!tap)return;let best=null;for(const s of way.screen){const d=Math.hypot(e.clientX-s.x,e.clientY-Math.min(Math.max(e.clientY,s.y-14),s.y+40));if(d<44&&(!best||d<best.d))best={d,p:s.p};}if(best)openBuilding(best.p.id,best.p.name,null,best.p.v);}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])$('map').addEventListener(event,endLook);
 $('reset').onclick=()=>{stop();
  if(positioning.state.mode==='gps'){player.pitch=0;if(gps.target){[player.x,player.y]=gps.target;}if(positioning.state.course!==null)player.travelBearing=positioning.state.course;camera();drawMini();updateUI();start();notice(gps.target?'Snapped to the latest GPS fix.':'Waiting for a GPS fix.',2500);return;}

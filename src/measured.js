@@ -16,11 +16,18 @@ export const MEASURED = Object.freeze({
 });
 // Storeys for a measured height: a house's height includes its roof.
 export const storeys = (height, home) => Math.max(1, Math.round((height - (home ? MEASURED.roofAllowance : 0)) / (home ? MEASURED.storey : MEASURED.otherStorey)));
-// True when no other building's bounding box comes within `gap` metres of this one's: a free-standing building,
-// not one of a row. Bounding boxes overstate closeness, so this errs towards "attached".
+// True when no other building (sheds aside) comes within `gap` metres of this one's outline: a free-standing
+// building, not one of a row. Bounding boxes only rule pairs out; streets are rarely square to the grid, and the
+// boxes of two separate houses on a slanted street overlap, so near pairs are settled outline to outline.
+const segPoint = (p, a, b) => {const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / Math.max(1e-9, dx * dx + dy * dy))); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]);};
+const ringGap = (r, s) => {let d = Infinity; for (const [u, v] of [[r, s], [s, r]]) for (const p of u) for (let i = 0; i < v.length; i++) d = Math.min(d, segPoint(p, v[i], v[(i + 1) % v.length])); return d;};
 function detached(b, all, gap) {
   const [a0, c0, a1, c1] = b.bounds;
-  for (const o of all) {if (o === b || o.part || (o.area ?? Infinity) < MEASURED.outbuilding.area) continue; const [x0, y0, x1, y1] = o.bounds; if (x0 - a1 < gap && a0 - x1 < gap && y0 - c1 < gap && c0 - y1 < gap) return false;}
+  for (const o of all) {
+    if (o === b || o.part || (o.area ?? Infinity) < MEASURED.outbuilding.area) continue;
+    const [x0, y0, x1, y1] = o.bounds;
+    if (x0 - a1 < gap && a0 - x1 < gap && y0 - c1 < gap && c0 - y1 < gap && (!b.rings?.[0] || !o.rings?.[0] || ringGap(b.rings[0], o.rings[0]) < gap)) return false;
+  }
   return true;
 }
 // Applies facts ({id → {height, floors}}) to parsed buildings, before anything is drawn. Only untagged values change:

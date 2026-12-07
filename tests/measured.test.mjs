@@ -44,3 +44,10 @@ test('a shed is a shed, and does not turn the house beside it into a row buildin
   const got = applyMeasured([house, shed], new Map([['way/1', {height: 5}], ['way/2', {height: 3}]]), {prior: true});
   assert.equal(got.homes, 1); assert.equal(got.outbuildings, 1); assert.equal(house.style.kind, 1); assert.equal(shed.style.kind, 5); assert.equal(shed.height, 3);
 });
+test('two separate houses on a slanted street are both free-standing, though their bounding boxes overlap', () => {
+  const turn = (pts, a) => pts.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]), a = Math.PI / 4;
+  const mk = (id, x) => {const ring = turn([[x, 0], [x + 12, 0], [x + 12, 10], [x, 10]], a), xs = ring.map(p => p[0]), ys = ring.map(p => p[1]); return {...box(id, 0, 0, 12, 10), rings: [ring], bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]};};
+  const one = mk('way/1', 0), two = mk('way/2', 16), joined = mk('way/3', 28.4);
+  applyMeasured([one, two, joined], new Map([['way/1', {height: 4}], ['way/2', {height: 4}], ['way/3', {height: 4}]]), {prior: true});
+  assert.equal(one.style.kind, 1, '4 m from its neighbour'); assert.equal(two.style.kind, 0, '0.4 m from the next: a row'); assert.equal(joined.style.kind, 0);
+});

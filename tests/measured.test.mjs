@@ -14,7 +14,7 @@ test('measured heights replace defaults, and a small, low, free-standing untyped
   const house = box('way/1', 0, 0, 12, 10), row1 = box('way/2', 40, 0, 8, 12), row2 = box('way/3', 48.5, 0, 8, 12), big = box('way/4', 0, 40, 30, 20), tagged = box('way/5', 80, 0, 10, 10, {heightDefault: false, height: 21}), none = box('way/6', 120, 0, 10, 10);
   const facts = new Map([['way/1', {height: 4.78}], ['way/2', {height: 5}], ['way/3', {height: 5}], ['way/4', {height: 6.2}], ['way/5', {height: 4}], ['way/9', {height: 3}]]);
   const got = applyMeasured([house, row1, row2, big, tagged, none], facts, {prior: true});
-  assert.deepEqual(got, {buildings: 6, matched: 5, heights: 4, homes: 1, neighbours: 0});
+  assert.deepEqual(got, {buildings: 6, matched: 5, heights: 4, homes: 1, outbuildings: 0, neighbours: 0});
   assert.equal(house.height, 4.8); assert.equal(house.style.kind, 1); assert.equal(house.style.evidence, 'measured height'); assert.equal(house.style.floorHeight, 4.8, 'one storey');
   assert.equal(row1.style.kind, 0, 'a building in a row is not called a house'); assert.equal(row1.height, 5);
   assert.equal(big.style.kind, 0, 'nor a large one'); assert.equal(big.height, 6.2); assert.equal(big.style.floorHeight, 3.1, 'two storeys');
@@ -38,4 +38,9 @@ test('a small free-standing building with no measurement takes after its measure
   assert.equal(missed.style.kind, 1); assert.equal(missed.style.evidence, 'measured neighbours'); assert.equal(missed.height, 4.8, 'their median');
   assert.notEqual(shop.style.kind, 1, 'a shop stays a shop'); assert.equal(shop.height, 10.4);
   assert.equal(far.style.kind, 0, 'no measured neighbours within reach'); assert.equal(far.height, 10.4);
+});
+test('a shed is a shed, and does not turn the house beside it into a row building', () => {
+  const house = box('way/1', 0, 0, 12, 10), shed = box('way/2', 12.3, 0, 5, 6);
+  const got = applyMeasured([house, shed], new Map([['way/1', {height: 5}], ['way/2', {height: 3}]]), {prior: true});
+  assert.equal(got.homes, 1); assert.equal(got.outbuildings, 1); assert.equal(house.style.kind, 1); assert.equal(shed.style.kind, 5); assert.equal(shed.height, 3);
 });

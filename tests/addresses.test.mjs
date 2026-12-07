@@ -89,11 +89,16 @@ test('v0.1.50 address registers: a point on a building numbers it, a point besid
  assert.deepEqual(b[2].addr,{num:'105',street:'Oak Street',src:'near',metres:12,dataset:nad});
  // The last point is 6 m from the house at x = 60 and 14 m from the shed: nearest footprint is the house, so it takes it.
  assert.equal(b[3].addr.src,'near');assert.equal(b[3].addr.num,'107');assert.equal(b[4].addr,undefined,'a shed never takes an address');
- assert.deepEqual(stats.register,[{dataset:nad,points:4,used:true,why:'',agree:0,overlap:1,inside:1,near:2}]);
+ assert.deepEqual(stats.register,[{dataset:nad,points:4,used:true,why:'',agree:0,overlap:1,inside:1,near:2,nearAgree:0,nearOverlap:0}]);
  const l0=buildingLabel(b[0]),l2=buildingLabel(b[2]);assert.equal(l0.name,'101 Oak Street');assert.equal(l0.tier,'address');assert.equal(l0.postal,'MEBANE 27302');assert.match(l0.basis,/address point inside this building, from National Address Database, via Overture Maps/);
  assert.equal(l2.name,'≈ 105 Oak Street');assert.equal(l2.tier,'near');assert.match(l2.basis,/^Approximate: the nearest address point, 12 m from this building/);
  assert.deepEqual(stats.score,{buildings:4,numbered:4,share:1,weakness:12.5,by:{osm:1,node:0,register:1,near:2,inferred:0,street:0,none:0}});
  assert.equal(addressScore([house(0),house(1,{addr:{num:'',street:'Oak Street',src:'street'}})]).weakness,90);assert.equal(tidyStreet('ELIZABETH Lane'),'Elizabeth Lane');assert.equal(tidyStreet('East MAIN St'),'East Main St');
+ // A terraced row: door points 1.5 m in front of each house. Each belongs to the house whose wall it faces, though the
+ // neighbours' corners are only a few metres away; a point off the end of the row, facing no wall, numbers nothing.
+ const terrace=Array.from({length:5},(_,k)=>box(`way/${50+k}`,k*6,8,6,10,{style:{kind:1}}));
+ attachAddresses(terrace,[],[],{numbers:false,streets:false,register:[...terrace.map((t,k)=>({x:k*6+3,y:6.5,num:String(2+2*k),street:'Mill Row',dataset:nad})),{x:-1.5,y:6,num:'99',street:'Mill Row',dataset:nad}]});
+ assert.deepEqual(terrace.map(t=>[t.addr.num,t.addr.src,t.addr.metres]),[['2','near',2],['4','near',2],['6','near',2],['8','near',2],['10','near',2]]);
  // A point between two houses, as close to one as the other, numbers neither.
  const pair=[house(0),house(1)];attachAddresses(pair,[],[],{numbers:false,streets:false,register:[{x:16,y:12,num:'5',street:'Oak Street',dataset:nad}]});assert.equal(pair[0].addr,undefined);assert.equal(pair[1].addr,undefined);
 });

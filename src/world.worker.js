@@ -68,7 +68,7 @@ async function downloadAddresses(bbox){
  return JSON.parse(new TextDecoder().decode(buffer));
 }
 // What the page is told about the area's addresses: the score, and which registers were used or refused and why.
-const addressSummary=w=>w.addresses?{score:w.addresses.score||addressScore(w.buildings),register:(w.addresses.register||[]).map(({dataset,points,used,why,agree,overlap,inside,near})=>({dataset,points,used,why,agree,overlap,inside,near})),fetch:w.registerFetch||null}:null;
+const addressSummary=w=>w.addresses?{score:w.addresses.score||addressScore(w.buildings),register:(w.addresses.register||[]).map(({dataset,points,used,why,nearWhy,agree,overlap,inside,near,nearAgree,nearOverlap})=>({dataset,points,used,why,nearWhy:nearWhy||'',agree,overlap,inside,near,nearAgree,nearOverlap})),fetch:w.registerFetch||null}:null;
 const labelsAt=(x,y)=>({anchors:namedAnchors(world.buildings,x,y,undefined,world.roads),blockers:occluders(world.buildings,x,y),addresses:addressSummary(world)});
 // Address registers (v0.1.50): one Overture archive per worker, opened on first use.
 let registerArchive=null;

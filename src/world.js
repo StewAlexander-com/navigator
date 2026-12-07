@@ -264,7 +264,7 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
   // can still be façades, a façade only while the rest can still be boxes.
   const facadeRing = b => b.rings[0].length <= DETAIL.facadePoints ? b.rings[0] : simplifyRing(b.rings[0], DETAIL.facadeTolerance, DETAIL.facadePoints);
   const drawable = budget.vertices * DETAIL.coverage / DETAIL.box | 0;
-  const plan = (candidates.length * DETAIL.box > budget.vertices ? candidates.slice(0, drawable) : candidates).map(b => {const ring = facadeRing(b); return {b, ring, full: b.rings.reduce((s,r)=>s+r.length*9,0)+b.rings.length*6+48+(b.style?.shape?1200:0), facade: ring.length * 9 + 6};});
+  const plan = (candidates.length * DETAIL.box > budget.vertices ? candidates.slice(0, drawable) : candidates).map(b => {const ring = facadeRing(b); return {b, ring, full: b.rings.reduce((s,r)=>s+r.length*9,0)+b.rings.length*6+48+(b.style?.shape?1600:0), facade: ring.length * 9 + 6};});
   let count = 0, facades = 0, boxes = 0, reserveFacade = plan.reduce((s, p) => s + p.facade, 0), reserveBox = plan.length * DETAIL.box;
   for (const {b, ring, full, facade} of plan) {
     reserveFacade -= facade; reserveBox -= DETAIL.box;

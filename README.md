@@ -112,7 +112,7 @@ Resource rule: a near chunk that would exceed the 90,000-vertex full-detail budg
 
 "Free-standing" is measured outline to outline: on a slanted street the bounding boxes of two separate houses overlap, which at first hid half the houses from the rule. Sheds do not count as neighbours.
 
-**Limits.** The heights are estimates from imagery, not surveys. Coverage varies: checked the same way, central Paris had 1 height for 112 buildings, Tokyo 0 for 28, midtown Manhattan 26 for 106; none of those squares is mostly small footprints, so nothing there is reclassified. The request is capped at 3 s and the scene loads without it on failure. Building type itself is not in this source beyond what OpenStreetMap already says; "house" here is an inference, labelled as such in the building card's evidence.
+**Limits.** The heights are estimates from imagery, not surveys. Coverage varies: checked the same way, central Paris had 1 height for 112 buildings, Tokyo 0 for 28, midtown Manhattan 26 for 106; none of those squares is mostly small footprints, so nothing there is reclassified. The request is capped at 3 s and the scene loads without it on failure. Building type itself is not in this source beyond what OpenStreetMap already says; "house" here is an inference; the building card does not yet say so.
 
 ### Pavilions that look like pavilions (v0.1.57)
 

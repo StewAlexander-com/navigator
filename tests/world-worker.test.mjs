@@ -8,7 +8,7 @@ import {areaAround} from '../src/sensors.js';
 const snapshot=fs.readFileSync(new URL('../public/osm-snapshot.json',import.meta.url),'utf8');
 const messages=[];globalThis.self={postMessage:m=>messages.push(m)};
 // Neither is the optional address-node request (v0.1.44).
-const cover=u=>decodeURIComponent(u).includes('relation[type=multipolygon]'),addresses=u=>decodeURIComponent(u).includes(';node["addr:housenumber"]'),overpass=u=>u.startsWith('https://overpass-api.de/')&&!cover(u)&&!addresses(u),osmApi=u=>u.startsWith('https://api.openstreetmap.org/');
+const cover=u=>decodeURIComponent(u).includes('relation[type=multipolygon]'),addresses=u=>decodeURIComponent(u).includes('node["addr:housenumber"]'),overpass=u=>u.startsWith('https://overpass-api.de/')&&!cover(u)&&!addresses(u),osmApi=u=>u.startsWith('https://api.openstreetmap.org/');
 const fetched=[];let script=()=>({status:200,body:snapshot});
 // Scripts count square downloads only (`n`), so the optional cover and address requests that trail a download cannot shift them.
 globalThis.fetch=async url=>{fetched.push(String(url));const r=script(String(url),fetched.filter(u=>overpass(u)||osmApi(u)).length);return new Response(r.body??'',{status:r.status,headers:r.headers||{}});};
@@ -41,7 +41,7 @@ test('the session cache is bounded by count and by source bytes, oldest first',a
 test('a rate limit honours Retry-After and never falls through to the OSM API',async()=>{
  fetched.length=0;script=()=>({status:429,headers:{'retry-after':'45'}});
  const c=toLngLat(-40000,0);const r=await send({type:'load',center:c,radius:LIMITS.area,fix:c});
- assert.equal(r.type,'error');assert.equal(r.retryMs,45000);assert.equal(fetched.length,1);assert.ok(overpass(fetched[0]));assert.equal(fetched.some(osmApi),false);
+ assert.equal(r.type,'error');assert.equal(r.retryMs,45000);const squaresAsked=fetched.filter(u=>overpass(u)||osmApi(u));assert.equal(squaresAsked.length,1,'optional requests trailing an earlier square are not square downloads');assert.ok(overpass(squaresAsked[0]));assert.equal(fetched.some(osmApi),false);
  script=()=>({status:503,headers:{'retry-after':new Date(Date.now()+90000).toUTCString()}});const dated=await send({type:'load',center:c,radius:LIMITS.area,fix:c});assert.ok(dated.retryMs>85000&&dated.retryMs<=90000,`${dated.retryMs}`);
  script=()=>({status:429});const bare=await send({type:'load',center:c,radius:LIMITS.area,fix:c});assert.equal(bare.retryMs,60000);assert.equal(fetched.some(osmApi),false);
  const pre=await send({type:'prefetch',center:c,radius:LIMITS.area,fix:c});assert.equal(pre.type,'prefetch-error');assert.equal(pre.retryMs,60000);assert.equal(fetched.some(osmApi),false);

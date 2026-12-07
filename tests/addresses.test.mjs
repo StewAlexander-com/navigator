@@ -75,8 +75,66 @@ test('bundled data: Los Angeles gains address labels from tags and nodes; Mebane
  const tiers=w=>{const t={};for(const b of w.buildings){const k=buildingLabel(b)?.tier||'none';t[k]=(t[k]||0)+1;}return t;};
  const la=parseWorld(JSON.parse(fs.readFileSync(new URL('../public/osm-snapshot.json',import.meta.url))));
  assert.equal(la.addresses.tagged,56);assert.ok(la.addresses.nodes>=8,`${la.addresses.nodes}`);assert.equal(la.addresses.inferred,0);
- const t=tiers(la);assert.ok((t.none||0)<=la.buildings.length*.1,JSON.stringify(t));assert.ok(t.address>=20);
+ const t=tiers(la);assert.ok((t.none||0)<=la.buildings.length*.1,JSON.stringify(t));assert.ok(t.name>=60&&t.address>=5,JSON.stringify(t));
+ // v0.1.50: buildings with no name of their own borrow one from a place mapped inside them, and say so.
+ const borrowed=la.buildings.filter(b=>!b.name&&b.poi);assert.ok(borrowed.length>=5,`${borrowed.length}`);assert.match(buildingLabel(borrowed[0]).nameBasis,/mapped inside this building/);
  const m=parseWorld(JSON.parse(fs.readFileSync(new URL('./fixtures/mebane-800m.json',import.meta.url))),[-79.2670,36.0957]);
  assert.equal(m.addresses.tagged+m.addresses.nodes+m.addresses.inferred,0);assert.ok(m.addresses.streets>=60,`${m.addresses.streets}`);
  assert.ok(m.buildings.every(b=>!b.addr||b.addr.src==='street'));
+});
+test('v0.1.50 address registers: a point on a building numbers it, a point beside it numbers it approximately, OSM is never replaced',async()=>{
+ const {addressScore,tidyStreet}=await import('../src/addresses.js');const nad='National Address Database';
+ const b=[house(0),house(1,osm(103)),house(2),house(3),box('way/9',84,10,5,5,{style:{kind:5}})];
+ const register=[{x:6,y:12,num:'101',street:'OAK Street',dataset:nad,postcode:'27302',city:'MEBANE'},{x:26,y:12,num:'999',street:'OAK Street',dataset:nad},{x:46,y:-4,num:'105',street:'OAK Street',dataset:nad},{x:70,y:2,num:'107',street:'OAK Street',dataset:nad}];
+ const stats=attachAddresses(b,[],[oak],{numbers:false,streets:true,register});
+ assert.deepEqual(b[0].addr,{num:'101',street:'Oak Street',src:'register',dataset:nad,postcode:'27302',city:'MEBANE'});assert.equal(b[1].addr.num,'103','OSM wins');
+ assert.deepEqual(b[2].addr,{num:'105',street:'Oak Street',src:'near',metres:12,dataset:nad});
+ // The last point is 6 m from the house at x = 60 and 14 m from the shed: nearest footprint is the house, so it takes it.
+ assert.equal(b[3].addr.src,'near');assert.equal(b[3].addr.num,'107');assert.equal(b[4].addr,undefined,'a shed never takes an address');
+ assert.deepEqual(stats.register,[{dataset:nad,points:4,used:true,why:'',agree:0,overlap:1,inside:1,near:2,nearAgree:0,nearOverlap:0}]);
+ const l0=buildingLabel(b[0]),l2=buildingLabel(b[2]);assert.equal(l0.name,'101 Oak Street');assert.equal(l0.tier,'address');assert.equal(l0.postal,'MEBANE 27302');assert.match(l0.basis,/address point inside this building, from National Address Database, via Overture Maps/);
+ assert.equal(l2.name,'≈ 105 Oak Street');assert.equal(l2.tier,'near');assert.match(l2.basis,/^Approximate: the nearest address point, 12 m from this building/);
+ assert.deepEqual(stats.score,{buildings:4,numbered:4,share:1,weakness:12.5,by:{osm:1,node:0,register:1,near:2,inferred:0,street:0,none:0}});
+ assert.equal(addressScore([house(0),house(1,{addr:{num:'',street:'Oak Street',src:'street'}})]).weakness,90);assert.equal(tidyStreet('ELIZABETH Lane'),'Elizabeth Lane');assert.equal(tidyStreet('East MAIN St'),'East Main St');
+ // A terraced row: door points 1.5 m in front of each house. Each belongs to the house whose wall it faces, though the
+ // neighbours' corners are only a few metres away; a point off the end of the row, facing no wall, numbers nothing.
+ const terrace=Array.from({length:5},(_,k)=>box(`way/${50+k}`,k*6,8,6,10,{style:{kind:1}}));
+ attachAddresses(terrace,[],[],{numbers:false,streets:false,register:[...terrace.map((t,k)=>({x:k*6+3,y:6.5,num:String(2+2*k),street:'Mill Row',dataset:nad})),{x:-1.5,y:6,num:'99',street:'Mill Row',dataset:nad}]});
+ assert.deepEqual(terrace.map(t=>[t.addr.num,t.addr.src,t.addr.metres]),[['2','near',2],['4','near',2],['6','near',2],['8','near',2],['10','near',2]]);
+ // A point between two houses, as close to one as the other, numbers neither.
+ const pair=[house(0),house(1)];attachAddresses(pair,[],[],{numbers:false,streets:false,register:[{x:16,y:12,num:'5',street:'Oak Street',dataset:nad}]});assert.equal(pair[0].addr,undefined);assert.equal(pair[1].addr,undefined);
+});
+test('v0.1.50 a register is checked against OpenStreetMap in each square and refused where it disagrees or is known to be loose',()=>{
+ const row=n=>Array.from({length:n},(_,k)=>house(k,k<14?osm(100+2*k):{}));
+ // Fourteen buildings OSM numbers; the register puts the right number on 12 of them: used, and it numbers the rest.
+ const good=row(16);let stats=attachAddresses(good,[],[oak],{numbers:false,streets:false,register:good.map((b,k)=>({x:k*20+6,y:12,num:String(k<12?100+2*k:k<14?7:100+2*k),street:'Oak Street',dataset:'fr/75/statewide'}))});
+ assert.equal(stats.register[0].used,true);assert.equal(stats.register[0].agree,12);assert.equal(stats.register[0].overlap,14);assert.equal(good[15].addr.num,'130');assert.equal(good[12].addr.num,'124','a disagreeing register point never replaces OSM');
+ // Numbers compare without case or spaces, and a building with several OSM address nodes matches on any of them.
+ const fr=row(14).map((b,k)=>k?b:house(0));stats=attachAddresses(fr,[{x:4,y:12,num:'12 bis',street:'Rue A'},{x:8,y:12,num:'3',street:'Rue B'}],[oak],{numbers:false,streets:false,register:fr.map((b,k)=>({x:k*20+6,y:12,num:k?String(100+2*k):'12BIS',street:'Oak Street',dataset:'fr/75'}))});
+ assert.equal(fr[0].addr.num,'12 bis +1');assert.equal(stats.register[0].agree,14);assert.equal(stats.register[0].overlap,14);
+ // The same register shifted one house along agrees nowhere: refused, and nothing is taken from it.
+ const bad=row(16);stats=attachAddresses(bad,[],[oak],{numbers:false,streets:false,register:bad.map((b,k)=>({x:k*20+6,y:12,num:String(102+2*k),street:'Oak Street',dataset:'xx/shifted'}))});
+ assert.equal(stats.register[0].used,false);assert.match(stats.register[0].why,/agrees with OpenStreetMap on only 0 of 14 buildings here/);assert.equal(bad[15].addr,undefined);
+ // A dataset measured as loosely placed is refused where OSM has too few numbers to check it against.
+ const few=[house(0),house(1)];stats=attachAddresses(few,[],[oak],{numbers:false,streets:false,register:[{x:6,y:12,num:'1',street:'Rua A',dataset:'br/sp/statewide'}]});
+ assert.equal(stats.register[0].used,false);assert.match(stats.register[0].why,/loosely placed/);assert.equal(few[0].addr,undefined);
+ // An unchecked dataset whose points mostly miss the footprints is used, but every number from it is approximate.
+ const lots=[house(0),house(3),house(6)];stats=attachAddresses(lots,[],[oak],{numbers:false,streets:false,register:[{x:6,y:12,num:'1',street:'Oak Street',dataset:'zz/parcels'},{x:66,y:-5,num:'3',street:'Oak Street',dataset:'zz/parcels'},{x:126,y:-5,num:'5',street:'Oak Street',dataset:'zz/parcels'}]});
+ assert.deepEqual(lots.map(b=>[b.addr.num,b.addr.src]),[['1','near'],['3','near'],['5','near']]);
+});
+test('v0.1.50 a type is an attribute, not a name; names are borrowed from places inside and grounds around a building',async()=>{
+ const {namedThings,attachNames}=await import('../src/addresses.js');
+ // Cebu: a building tagged only building=school inside school grounds named Colegio del Santo Niño.
+ const school=box('way/1',10,10,30,20,{what:{type:'School'}}),lone=box('way/2',200,10,30,20,{what:{type:'School'}}),shops=box('way/3',10,100,30,20),own=box('way/4',10,60,10,10,{name:'Gym'});
+ const things=namedThings([{ring:[[0,0],[60,0],[60,80],[0,80]],tags:{amenity:'school',name:'Colegio del Santo Niño'}},{ring:[[-500,-500],[500,-500],[500,500],[-500,500]],tags:{leisure:'park',name:'City Park'}},
+  {point:[15,105],tags:{shop:'bakery',name:'Pan de Cebu'}},{point:[25,110],tags:{amenity:'clinic',name:'Santo Clinic'}},{point:[30,115],tags:{amenity:'bench',name:'Memorial bench'}},{point:[20,20],tags:{name:'Just a name'}}]);
+ assert.equal(things.sites.length,1,'a park is not a site that names its buildings');assert.equal(things.pois.length,2,'a bench is not a place');
+ assert.equal(attachNames([school,lone,shops,own],things),2);
+ const l=buildingLabel(school);assert.equal(l.name,'Colegio del Santo Niño');assert.equal(l.tier,'name');assert.equal(l.sub,'School');assert.equal(l.title,'Colegio del Santo Niño');assert.match(l.nameBasis,/school grounds this building stands in/);
+ // No name anywhere: the pill carries the type as an attribute and the card is headed "Unnamed school", never "School".
+ const u=buildingLabel(lone);assert.equal(u.tier,'type');assert.equal(u.title,'Unnamed school');assert.equal(u.nameBasis,'');
+ const s=buildingLabel(shops);assert.equal(s.name,'Pan de Cebu +1');assert.match(s.nameBasis,/2 places mapped inside this building/);
+ assert.equal(own.site,undefined,'a building with its own name keeps it');assert.equal(buildingLabel(own).name,'Gym');assert.equal(buildingLabel(own).nameBasis,'');
+ assert.equal(buildingLabel(house(0,{addr:{num:'',street:'Oak Street',src:'street'}})).title,'Unnamed building');assert.equal(buildingLabel(house(0,osm(5))).title,'5 Oak Street');
+ assert.equal(buildingLabel(house(0,{addr:{num:'5',street:'Oak Street',src:'near',metres:4,dataset:'x'}})).title,'≈ 5 Oak Street');
 });

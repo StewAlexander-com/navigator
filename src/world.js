@@ -4,7 +4,7 @@ import {areaContext, isCountryside} from './context.js';
 import {climateProfile} from './climate.js';
 import {ShapeUtils, Vector2} from 'three';
 import {BRIDGE, bridgePieces, emitBridge, emitShaped} from './structures.js';
-import {buildingAddress, describeTags, addressPoints, attachAddresses} from './addresses.js';
+import {buildingAddress, describeTags, addressPoints, attachAddresses, namedThingsFromFeatures, attachNames} from './addresses.js';
 
 export const ORIGIN = [-118.2462058, 34.0510824];
 export const BBOX = [34.0477, -118.2490, 34.0538, -118.2417];
@@ -158,7 +158,9 @@ export function parseWorld(raw, origin = ORIGIN) {
   }
   for(const b of buildings)b.frontEdge=storefrontEdge(b,roads);
   // Addresses (v0.1.44): address nodes in this response, then strict neighbour inference (addresses.js).
-  const addresses=attachAddresses(buildings,addressPoints(features,local),roads);
+  const addressNodes=addressPoints(features,local),addresses=attachAddresses(buildings,addressNodes,roads);
+  // Names one step away: a place mapped inside an unnamed building, or the grounds it stands in (addresses.js).
+  const namedNear=namedThingsFromFeatures(features,local);attachNames(buildings,namedNear);
   // Simple 3D Buildings parts (v0.1.32): each `building:part` is its own extrusion from min_height (or
   // building:min_level × 3.2 m) to its height, with its own roof shape, styled like the outline that contains it. An
   // outline with parts is not drawn itself (the parts are), but keeps its role for labels, the indoor hint and the far
@@ -184,7 +186,7 @@ export function parseWorld(raw, origin = ORIGIN) {
   if (!buildings.length && !roads.length) throw new Error('No usable buildings or roads returned.');
   const kinds=BUILDING_STYLES.map(()=>0);for(const b of buildings)kinds[b.style.kind]++;
   const extras = parseExtras(features, origin, buildings, {context, roads});
-  return {buildings, parts, bridges, roads, origin, kinds, prior, context, addresses, areas: extras.areas, trees: extras.trees, places: extras.places, timestamp: raw.osm3s?.timestamp_osm_base || null};
+  return {buildings, parts, bridges, roads, origin, kinds, prior, context, addresses, addressNodes, namedNear, areas: extras.areas, trees: extras.trees, places: extras.places, timestamp: raw.osm3s?.timestamp_osm_base || null};
 }
 function distanceToBox(b, x, y) {return Math.hypot(Math.max(b[0]-x, 0, x-b[2]), Math.max(b[1]-y, 0, y-b[3]));}
 // Gable over a four-point ring: ridge along the longer axis at `h + 0.29 × short side` (about a 30° pitch), two sloped

@@ -16,9 +16,9 @@ export const LABELS = Object.freeze({radius: 220, occluderRadius: 220, shown: 10
   // a raised label stays. `penalty` (degrees) ranks tiers: a name beats a bare street label of the same apparent size.
   // `far`: beyond this many metres a tier is not labelled however large it looks (a bare street name on a house
   // 200 m off says nothing). `tries`/`examine` bound the line-of-sight work per building and per pick.
-  far: Object.freeze({name: 220, address: 150, inferred: 120, type: 100, street: 60}), tries: 6, examine: 40,
+  far: Object.freeze({name: 220, address: 150, near: 130, inferred: 120, type: 100, street: 60}), tries: 6, examine: 40,
   half: .5, rise: .5, samples: Object.freeze([.5, .3, .7, .14, .86]), walls: 10, minWall: 4, clear: .5, top: 1.2, eye: 1.65,
-  minAngle: Object.freeze({name: 1.5, address: 2, inferred: 2.5, type: 3, street: 3}), penalty: Object.freeze({name: 0, address: 4, inferred: 7, type: 11, street: 13})});
+  minAngle: Object.freeze({name: 1.5, address: 2, near: 2.2, inferred: 2.5, type: 3, street: 3}), penalty: Object.freeze({name: 0, address: 4, near: 6, inferred: 7, type: 11, street: 13})});
 const orient = r => r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1];}, 0) > 0 ? 1 : -1;
 // The wall that faces the street: of edges at least 4 m long, the one whose midpoint is nearest a non-footway road
 // (within 40 m), computed once per building and cached. Falls back to the longest edge.

@@ -1,0 +1,56 @@
+// What kind of landmark a building is (v0.1.55), so it is not drawn as an office block. Three sources, best first:
+// its OSM tags, its Wikidata class (looked up once per area for buildings that carry a wikidata id), and a word in
+// its name or Wikidata description. The answer is one of a few shapes structures.js knows how to mass:
+// pavilion, obelisk, statue, tower, dome, fort, pagoda. It is a type, never a likeness: the app cannot look at a
+// photograph, and nothing here is surveyed.
+export const LANDMARKS = Object.freeze({
+  api: 'https://www.wikidata.org/w/api.php', batch: 50, timeoutMs: 2500,
+  // Name words are trusted only on a footprint this small with no shop, office or other use tagged.
+  nameArea: 2500
+});
+const BUILDING = {pavilion: 'pavilion', gazebo: 'pavilion', bandstand: 'pavilion', wayside_shrine: 'pavilion', tower: 'tower', bell_tower: 'tower', clock_tower: 'tower', campanile: 'tower', lighthouse: 'tower', water_tower: 'tower', windmill: 'tower', minaret: 'tower', castle: 'fort', fortress: 'fort', fort: 'fort', gatehouse: 'fort', city_gate: 'fort', triumphal_arch: 'fort', mausoleum: 'dome', planetarium: 'dome', observatory: 'dome', stupa: 'dome', monument: 'monument', memorial: 'monument'};
+const MAN_MADE = {obelisk: 'obelisk', tower: 'tower', lighthouse: 'tower', water_tower: 'tower', windmill: 'tower', communications_tower: 'tower', campanile: 'tower', column: 'obelisk'};
+const HISTORIC = {castle: 'fort', fort: 'fort', city_gate: 'fort', citywalls: 'fort', monument: 'monument', memorial: 'monument', wayside_cross: 'obelisk', wayside_shrine: 'pavilion', tower: 'tower'};
+// Wikidata classes (P31), each id checked against its English label on 2026-12-07.
+const CLASSES = {Q276173: 'pavilion', Q961082: 'pavilion', Q3126170: 'pavilion', Q3395121: 'pavilion', Q483453: 'pavilion', Q170980: 'obelisk', Q321053: 'obelisk', Q179700: 'statue', Q12518: 'tower', Q200334: 'tower', Q39715: 'tower', Q274153: 'tower', Q1440300: 'tower', Q11166728: 'tower', Q48356: 'tower', Q38720: 'tower', Q23413: 'fort', Q57831: 'fort', Q82117: 'fort', Q143912: 'fort', Q199451: 'pagoda', Q180987: 'dome', Q162875: 'dome', Q148319: 'dome', Q1254933: 'dome', Q4989906: 'monument', Q575759: 'monument'};
+const WORDS = [[/\b(pavilion|pavillon|pabell[oó]n|kiosk|kiosko|quiosco|gazebo|bandstand)\b/i, 'pavilion'], [/\b(obelisk|obelisco|ob[eé]lisque|cenotaph|column|columna)\b/i, 'obelisk'], [/\b(statue|estatua|statua)\b/i, 'statue'],
+  [/\b(lighthouse|faro|phare|leuchtturm|bell tower|clock tower|campanile|minaret|watchtower|water tower)\b/i, 'tower'], [/\b(castle|castillo|ch[aâ]teau|schloss|burg|fortress|fortaleza|city gate|triumphal arch|arc de triomphe)\b/i, 'fort'],
+  [/\b(pagoda)\b/i, 'pagoda'], [/\b(planetarium|observatory|mausoleum|mausoleo|rotunda|stupa)\b/i, 'dome'], [/\b(monument|monumento|memorial|denkmal)\b/i, 'monument']];
+// A monument with no more exact type: a shaft on a plinth when the footprint is small, otherwise a pavilion.
+const settle = (shape, area) => shape === 'monument' ? (area <= 40 ? 'obelisk' : area <= 250 ? 'pavilion' : null) : shape;
+export const shapeFromText = text => {for (const [re, shape] of WORDS) if (re.test(String(text || ''))) return shape; return null;};
+// From OSM tags and the name. `generic`: the building type says nothing (yes, building, public, civic, roof…).
+export function landmarkShape(tags, area = 0) {
+  const b = String(tags.building || '').toLowerCase(), generic = ['', 'yes', 'building', 'public', 'civic', 'roof', 'historic', 'ruins'].includes(b);
+  let shape = BUILDING[b] || MAN_MADE[tags.man_made] || (generic ? HISTORIC[tags.historic] : null) || (tags.memorial === 'statue' || tags.artwork_type === 'statue' ? 'statue' : null) || (tags.memorial === 'obelisk' ? 'obelisk' : null);
+  const plain = generic && !tags.shop && !tags.office && !['restaurant', 'cafe', 'fast_food', 'bar', 'pub', 'bank', 'pharmacy', 'fuel', 'parking'].includes(tags.amenity);
+  if (!shape && plain && area <= LANDMARKS.nameArea && (tags.wikidata || tags.historic || tags.tourism === 'attraction' || tags.heritage)) shape = shapeFromText(tags.name);
+  return settle(shape, area);
+}
+// From a Wikidata entity: its classes first, then the words of its English description ("stone kiosk in Cebu City").
+// Also its height in metres when it states one.
+export function shapeFromEntity(entity, area = 0) {
+  const classes = (entity?.claims?.P31 || []).map(c => c.mainsnak?.datavalue?.value?.id).filter(Boolean);
+  let shape = null; for (const id of classes) if (CLASSES[id]) {shape = CLASSES[id]; break;}
+  shape ||= shapeFromText(entity?.descriptions?.en?.value);
+  const q = entity?.claims?.P2048?.[0]?.mainsnak?.datavalue?.value, metres = q && /Q11573$/.test(q.unit || '') ? Math.abs(Number(q.amount)) : null;
+  return {shape: settle(shape, area), height: Number.isFinite(metres) && metres >= 2 && metres <= 900 ? metres : null};
+}
+// Looks up the buildings that carry a wikidata id and have no shape yet, in one request, and gives them one.
+// Bounded: at most `batch` ids and `timeoutMs`; any failure leaves the buildings as they were. Returns how many changed.
+export async function enrichLandmarks(buildings, fetcher = fetch) {
+  const want = buildings.filter(b => b.wikidata && !b.style?.shape && !b.part && !b.hasParts).slice(0, LANDMARKS.batch);
+  if (!want.length) return 0;
+  const ids = [...new Set(want.map(b => b.wikidata))];
+  const response = await fetcher(`${LANDMARKS.api}?action=wbgetentities&ids=${ids.join('|')}&props=claims|descriptions&languages=en&format=json&origin=*`, {signal: AbortSignal.timeout(LANDMARKS.timeoutMs), credentials: 'omit', referrerPolicy: 'no-referrer'});
+  if (!response.ok) return 0;
+  const entities = (await response.json())?.entities || {}; let changed = 0;
+  for (const b of want) {
+    const {shape, height} = shapeFromEntity(entities[b.wikidata], b.area ?? 0);
+    if (!shape) continue;
+    b.style = {...b.style, shape, tagged: !!b.style?.tagged || height !== null, stone: true, source: 'wikidata'};
+    if (height !== null && b.heightDefault) b.height = height;
+    changed++;
+  }
+  return changed;
+}

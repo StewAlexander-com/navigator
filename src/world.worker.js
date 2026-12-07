@@ -7,6 +7,7 @@ import {validateSectorGraph} from './sectors.js';
 import {locateBuilding} from './indoor.js';
 import {addressPointsRaw,attachAddresses,addressScore,ADDRESS,namedThingsRaw,attachNames} from './addresses.js';
 import {latestRelease,addressArchive} from './overture.js';
+import {enrichLandmarks} from './landmarks.js';
 let world,stream,extrasAt=null,at=[0,0];
 // Surfaces and trees are rebuilt only after 40 m of movement or a new area; trees reach 220 m, surfaces the far LOD radius.
 export const EXTRA_VIEW=Object.freeze({trees:700,treeRadius:220,surfaceVertices:30000,refresh:40});
@@ -115,6 +116,9 @@ function remember(square){const i=squares.findIndex(s=>s.bbox.join()===square.bb
 // Diagnostics hook for tests; not part of the message protocol.
 self.navigatorSquares=()=>squares.map(s=>({bbox:s.bbox,radius:s.radius,bytes:s.bytes}));
 async function fetchSquare(center,radius,report=null){const r=await downloadSquare(center,radius,report);
+ // Landmarks with a Wikidata id and no type from their tags: one bounded lookup of what they are, before anything is
+ // built, so a pavilion or an obelisk is massed as one. Optional: on any failure they stay ordinary buildings.
+ if(r.provider==='Overpass')r.parsed.landmarks=await enrichLandmarks(r.parsed.buildings).catch(()=>0);
  // The square is shown at once; its relations fill in when they arrive (an 'extras' message if it is still on screen).
  downloadCover(r.bbox).then(raw=>{if(!raw?.elements?.length)return;mergeExtras(r.parsed,parseExtrasRaw(raw,r.parsed.origin,r.parsed.buildings,{context:r.parsed.context,scatter:false}));r.parsed.covered=true;
   if(world===r.parsed){const e=extras(at[0],at[1],true);if(e)self.postMessage({type:'extras',extras:e},[e.surfaces.position.buffer,e.surfaces.normal.buffer,e.surfaces.uv.buffer,e.surfaces.style.buffer,e.trees.buffer]);}}).catch(()=>{/* Relations are optional. */})

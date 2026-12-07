@@ -100,3 +100,7 @@ test('v0.1.56: without the register, or without the number in it, the street is 
  // An address Nominatim does have, in the place typed, is returned as before with one request.
  const log=[];await searchPlaces('10 Downing Street, London',async url=>{log.push(url);return {ok:true,json:async()=>[{lat:'51.5',lon:'-0.12',name:'10 Downing Street',address:{house_number:'10',city:'London'}}]};});assert.equal(log.length,1);
 });
+test('v0.1.56: a house in the results is named by its address',()=>{
+ assert.equal(placeChoiceOf({lat:'35.1',lon:'-80.7',name:'',display_name:'104, Elizabeth Lane, Matthews',address:{house_number:'104',road:'Elizabeth Lane',town:'Matthews'}}).name,'104 Elizabeth Lane');
+});
+import {placeChoice as placeChoiceOf} from '../src/places.js';

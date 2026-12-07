@@ -104,6 +104,8 @@ So when an address is not found as typed, the search (on submit only, requests a
 2. searches the street within 0.35° of that point;
 3. reads the house number on that street from the address register, and lists it first ("104 Elizabeth Lane · Mebane, North Carolina 27302 · from the address register"). If the register has no such number, the street is offered and says the number is not on the map.
 
+Also in this version: the Wikidata landmark lookup of v0.1.55 ran only when the square came from Overpass, so it was skipped whenever the OSM API served it (as it did in the Cebu check); it now runs for both. A house in the results is named by its address ("104 Elizabeth Lane"), not by its bare number.
+
 Limits: spelling mistakes in the street name are not corrected (Nominatim does not, and nothing else here knows this street); the register step only helps where Overture has a register.
 
 ### Landmarks as what they are, and a readable overview (v0.1.55)

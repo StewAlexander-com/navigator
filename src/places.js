@@ -19,7 +19,8 @@ export function parseCoordinates(text) {
 export function placeChoice(hit, q = '') {
   const lng = parseFloat(hit?.lon), lat = parseFloat(hit?.lat);
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-  const name = String(hit.name || hit.display_name || q).split(',')[0].trim().slice(0, 80), a = hit.address || {};
+  // A house has no name of its own: it is "104 Elizabeth Lane", not "104".
+  const a = hit.address || {}, name = String(hit.name || (a.house_number && a.road ? `${a.house_number} ${a.road}` : '') || hit.display_name || q).split(',')[0].trim().slice(0, 80);
   const parts = [a.city || a.town || a.village || a.hamlet || a.suburb || a.county, a.state || a.region || a.province, a.country];
   let detail = [...new Set(parts.filter(p => p && p !== name))].join(', ');
   if (!detail) detail = String(hit.display_name || '').split(',').slice(1).map(s => s.trim()).filter(Boolean).slice(-3).join(', ');

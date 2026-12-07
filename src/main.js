@@ -92,10 +92,13 @@ labels.slots=new Map();labels.pose=null;
 const way={junctions:[],junctionRoads:null,signKey:'',pinKey:'',screen:[],visited:new Map(),streets:new Set(),trail:[]};
 // The whole pill is the tap target (v0.1.44); the round "i" stays as the visible cue and the keyboard target.
 function pillElement(){const el=document.createElement('div');el.className='building-pill';el.innerHTML='<span class="pill-text"><b></b><small hidden></small></span><button type="button" aria-label="Building details">i</button>';el.onclick=e=>{e.stopPropagation();const v=labels.slots.get(el.dataset.id)?.v;if(v)openBuilding(el.dataset.info,v.name,el.querySelector('button'),v);};$('building-pills').append(el);return el;}
+// Usable half-width of the view in radians: the camera's horizontal half-angle (from the vertical field of view
+// fitView() sets and the window's shape), narrowed so a pill centred at the edge of it still fits on screen.
+const viewHalf=()=>{const v=(innerWidth<700?SIGN.fov.phone:SIGN.fov.wide)*Math.PI/360,full=Math.tan(v)*innerWidth/Math.max(1,innerHeight);return Math.atan(full*Math.max(.45,1-200/Math.max(1,innerWidth)));};
 function syncBuildingPills(force=false){
  const now=performance.now(),fast=positioning.state.mode==='gps'&&(gps.speed??0)>PILL.maxSpeed;
- const pose=`${player.x.toFixed(1)},${player.y.toFixed(1)},${Math.round(player.heading/2)},${labels.anchors.length}`;
- const candidates=!ready||fast?[]:(!force&&pose===labels.pose&&labels.visible)?labels.visible:visibleLabels(labels.anchors,labels.blockers,player);
+ const pose=`${player.x.toFixed(1)},${player.y.toFixed(1)},${Math.round(player.heading/2)},${labels.anchors.length},${innerWidth}x${innerHeight}`;
+ let candidates;if(!ready||fast)candidates=[];else if(!force&&pose===labels.pose&&labels.visible)candidates=labels.visible;else{labels.trace=[];candidates=visibleLabels(labels.anchors,labels.blockers,{...player,half:viewHalf()},LABELS.shown,labels.trace);}
  // Only a real pick is cached: before the scene is ready (or while driving) the next tick must pick again.
  labels.pose=ready&&!fast?pose:null;labels.visible=candidates;
  const seen=new Set();
@@ -109,18 +112,20 @@ function syncBuildingPills(force=false){
  clearTimeout(labels.timer);labels.timer=waiting?setTimeout(()=>{syncBuildingPills();map.triggerRepaint();},150):0;
  map.triggerRepaint();
 }
-// Per frame: project each shown pill; off-screen ones fade. Pills are placed best first (food/landmarks, then by rank),
-// shrink with distance (to 70 % at 70 m), and one that would have to move more than a little or shrink further to
-// clear the HUD, the street pill or a better label is hidden rather than displaced: it would no longer read as
-// belonging to its wall.
+// Per frame: project each shown pill. Pills are placed best first (food/landmarks, then by rank) and shrink with
+// distance (to 70 % at 70 m). A pill is kept whole on screen: its centre slides sideways to keep its box inside the
+// window, and it may move up the wall as far as the building's own roofline to clear the HUD, the street pill or a
+// better label; one that would have to leave its wall is hidden. `slot.state` records why, for diagnostics.
 function placeBuildingPills(project){
  const pins=[],taken=[...overlays.obstacles,...(overlays.street?[overlays.street.rect]:[])],view={width:innerWidth,height:innerHeight};
- const order=[...labels.slots.values()].sort((a,b)=>!!b.v.special-!!a.v.special||(a.v.score??a.v.d)-(b.v.score??b.v.d));
- for(const slot of order){const {el,v}=slot;let on=slot.shown;
-  const a=on?project(v.x,v.y,v.z):null;if(on&&(!a.visible||a.x<20||a.x>innerWidth-20||a.y<20||a.y>innerHeight-20))on=false;
-  if(on){const k=v.special?1:Math.max(.7,Math.min(1,1.06-v.d/190)),w=(el.offsetWidth||140)*k,h=(el.offsetHeight||34)*k,rect={x:a.x-w/2,y:a.y-h/2,w,h},p=place(rect,taken,view);
-   if(p.scale<1||Math.abs(p.y-rect.y)>(v.special?48:28))on=false;else{el.style.left=a.x+'px';el.style.top=(p.y+h/2)+'px';el.style.scale=k<1?k.toFixed(2):'';taken.push(placedRect(rect,p));}}
-  el.classList.toggle('on',on);if(on&&v.special)pins.push(v);}
+ const order=[...labels.slots.values()].sort((a,b)=>!!(b.v.special&&!b.v.fallback)-!!(a.v.special&&!a.v.fallback)||(a.v.score??a.v.d)-(b.v.score??b.v.d));
+ for(const slot of order){const {el,v}=slot;let on=slot.shown;slot.state=on?'shown':'waiting';
+  const a=on?project(v.x,v.y,v.z):null;
+  if(on){const strict=v.special&&!v.fallback,k=strict?1:Math.max(.7,Math.min(1,1.06-v.d/190)),w=(el.offsetWidth||140)*k,h=(el.offsetHeight||34)*k,cx=Math.max(w/2+8,Math.min(innerWidth-w/2-8,a.x));
+   if(!a.visible||a.y<20||a.y>innerHeight-20||Math.abs(cx-a.x)>w*.6){on=false;slot.state='off screen';}
+   else{const rect={x:cx-w/2,y:a.y-h/2,w,h},p=place(rect,taken,view),top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),up=Math.max(strict?48:28,top.visible?a.y-top.y:0),shift=p.y-rect.y;
+    if(p.scale<1||shift>(strict?48:28)||-shift>up){on=false;slot.state='no room on screen';}else{el.style.left=cx+'px';el.style.top=(p.y+h/2)+'px';el.style.scale=k<1?k.toFixed(2):'';taken.push(placedRect(rect,p));}}}
+  el.classList.toggle('on',on);if(on&&v.special&&!v.fallback)pins.push(v);}
  placePins(pins,project);
 }
 // One pin on the pavement under each food/landmark name that is actually on screen (at most LABELS.special), so a
@@ -159,7 +164,7 @@ function openBuilding(id,name,button=null,v=null){
  if(osm)task(async()=>{
   const {tags}=await fetchInfo(id,controller.signal);if(!live())return;
   // Rows the card already shows from the label are not repeated; the six most useful first, the rest behind "More".
-  const rows=infoRows(tags).filter(r=>!(r[0]==='Address'&&v?.address&&v.src!=='street'&&!inferred));
+  const said=new Set(local.map(r=>String(r[1]).toLowerCase())),rows=infoRows(tags).filter(r=>!(r[0]==='Address'&&v?.address&&v.src!=='street'&&!inferred)&&!said.has(String(r[1]).toLowerCase()));
   $('building-info').append(...dlRows(rows.slice(0,6)));
   if(rows.length>6){const more=document.createElement('button');more.type='button';more.className='building-more';more.textContent=`More (${rows.length-6})`;more.onclick=()=>{more.remove();$('building-info').append(...dlRows(rows.slice(6)));};$('building-info').after(more);info.more=more;}
   if(tags.wikipedia){const wiki=await wikiSummary(tags.wikipedia,controller.signal);if(wiki&&live())$('building-info').append(...dlRows([['About',wiki.text,wiki.url]]));}});
@@ -552,4 +557,4 @@ applyMode();
 if(import.meta.env.DEV)window.navigatorTeleport=(x,y,heading=player.heading,pitch=player.pitch,lift=0)=>{viewLift=lift;Object.assign(player,{x,y,heading,pitch,deck:null});camera();updateUI();start();};
 window.navigatorDriveLog=()=>({version:1,note:'metres east/north of the first logged fix; t = receiver ms, arrival = delivery ms',entries:driveLog.entries.slice()});
 $('drive-log').onclick=()=>{const blob=new Blob([JSON.stringify(window.navigatorDriveLog(),null,1)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`navigator-sensor-log-${new Date().toISOString().slice(0,19).replace(/:/g,'')}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
-window.navigatorDiagnostics=()=>({player:{...player},viewMode:followCompass?'compass':'free',metrics:{...metrics},ready,busy,offlineReady,roadCache:{...roadCacheState,hold:roadHold,gpsPlanned:roadGpsPlanned},wayfinding:{...(worldLayer?.wayfindingState()||{}),junctions:way.junctions.length,signs:way.signKey,pins:way.screen.map(s=>({name:s.p.name,kind:s.p.kind,x:s.x,y:s.y})),visited:way.visited.size,streets:way.streets.size,trail:way.trail.length,next:$('street-next').hidden?null:$('street-next').textContent},layout:{overlaps:overlays.overlaps,fixedOverlaps:overlays.fixedOverlaps||0,placements:overlays.placements,street:overlays.street,obstacles:overlays.obstacles.length},indoor:{verdict:indoor.verdict,located:indoor.located,misses:indoor.misses,visible:!$('indoor-pill').hidden},progress:{task:progress.task,label:progress.label,bytes:progress.bytes,total:progress.total,fraction:progressFraction(progress),detail:progress.detail,visible:!$('progress').hidden,text:$('progress-meta').textContent},street:street?{...street}:null,limits:LIMITS,labels:{anchors:labels.anchors.length,blockers:labels.blockers.length,visible:(labels.visible||[]).map(v=>v.name),shown:[...labels.slots.values()].filter(s=>s.el.classList.contains('on')).map(s=>s.v.name)},area:{...area},explore:{active:explore.active,name:explore.name,point:explore.point,pending:!!explore.pending},gps:{track:track.state(),target:gps.target?[...gps.target]:null,rawHeading:gps.rawHeading,speed:gps.speed,course:gps.course,blend:gps.blend,failures:gps.failures,retryMs:gps.retryMs,retryInMs:gps.retryAt===-Infinity?null:Math.max(0,gps.retryAt-performance.now()),prefetch:gps.prefetch,prefetching:gps.prefetching,prefetches:gps.prefetches},sun:sunCheck.snapshot(),sensors:JSON.parse(JSON.stringify(positioning.state))});
+window.navigatorDiagnostics=()=>({player:{...player},viewMode:followCompass?'compass':'free',metrics:{...metrics},ready,busy,offlineReady,roadCache:{...roadCacheState,hold:roadHold,gpsPlanned:roadGpsPlanned},wayfinding:{...(worldLayer?.wayfindingState()||{}),junctions:way.junctions.length,signs:way.signKey,pins:way.screen.map(s=>({name:s.p.name,kind:s.p.kind,x:s.x,y:s.y})),visited:way.visited.size,streets:way.streets.size,trail:way.trail.length,next:$('street-next').hidden?null:$('street-next').textContent},layout:{overlaps:overlays.overlaps,fixedOverlaps:overlays.fixedOverlaps||0,placements:overlays.placements,street:overlays.street,obstacles:overlays.obstacles.length},indoor:{verdict:indoor.verdict,located:indoor.located,misses:indoor.misses,visible:!$('indoor-pill').hidden},progress:{task:progress.task,label:progress.label,bytes:progress.bytes,total:progress.total,fraction:progressFraction(progress),detail:progress.detail,visible:!$('progress').hidden,text:$('progress-meta').textContent},street:street?{...street}:null,limits:LIMITS,labels:{anchors:labels.anchors.length,blockers:labels.blockers.length,tiers:labels.anchors.reduce((t,a)=>{const k=a.special||a.tier||'name';t[k]=(t[k]||0)+1;return t;},{}),half:+(viewHalf()*180/Math.PI).toFixed(1),visible:(labels.visible||[]).map(v=>v.name),shown:[...labels.slots.values()].filter(s=>s.el.classList.contains('on')).map(s=>s.v.name),pills:[...labels.slots.values()].map(s=>({name:s.v.name,sub:s.v.sub||'',tier:s.v.special||s.v.tier,state:s.state||'waiting',d:Math.round(s.v.d)})),notShown:(labels.trace||[]).reduce((t,r)=>{t[r.reason]=(t[r.reason]||0)+1;return t;},{})},area:{...area},explore:{active:explore.active,name:explore.name,point:explore.point,pending:!!explore.pending},gps:{track:track.state(),target:gps.target?[...gps.target]:null,rawHeading:gps.rawHeading,speed:gps.speed,course:gps.course,blend:gps.blend,failures:gps.failures,retryMs:gps.retryMs,retryInMs:gps.retryAt===-Infinity?null:Math.max(0,gps.retryAt-performance.now()),prefetch:gps.prefetch,prefetching:gps.prefetching,prefetches:gps.prefetches},sun:sunCheck.snapshot(),sensors:JSON.parse(JSON.stringify(positioning.state))});

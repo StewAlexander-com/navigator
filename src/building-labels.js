@@ -7,8 +7,18 @@ import {simplifyRing} from './world.js';
 import {buildingLabel} from './addresses.js';
 // `shown` plain pills at once, the best first; each tier is readable out to its `reach` (metres) and pays `penalty`
 // metres in the ranking, so a name 40 m away beats a bare street label 20 m away.
-export const LABELS = Object.freeze({radius: 175, occluderRadius: 160, shown: 10, special: 3, specialDistance: 150, foodDistance: 85, near: 6, nearMax: 9, maxDistance: 120, lift: 5, minLift: 2.4, offset: .6, closeDistance: 2.5, api: 'https://api.openstreetmap.org/api/0.6',
-  walls: 6, minWall: 5, aim: .27, cone: .78, nearCone: .5, tall: 2, tallPer: 15, reach: Object.freeze({name: 70, address: 55, inferred: 45, type: 35, street: 30}), penalty: Object.freeze({name: 0, address: 8, inferred: 14, type: 22, street: 26})});
+export const LABELS = Object.freeze({radius: 220, occluderRadius: 220, shown: 10, special: 3, specialDistance: 150, foodDistance: 85, near: 6, nearMax: 9, maxDistance: 120, lift: 5, minLift: 2.4, offset: .6, closeDistance: 2.5, api: 'https://api.openstreetmap.org/api/0.6',
+  // v0.1.47: a label is decided in view space. `half` is the default usable half-width of the view in radians (the
+  // app passes the real one, from the camera's field of view and the window, less room for the pill itself); a wall
+  // earns a label when the part of it inside the view is at least `minAngle[tier]` degrees wide, or you are within
+  // `nearMax` of the building. `walls`: at most this many outer walls per building, each at least `minWall` metres.
+  // `clear`: how far a sight line must pass above a lower building in front; `top`: how far below its own roofline
+  // a raised label stays. `penalty` (degrees) ranks tiers: a name beats a bare street label of the same apparent size.
+  // `far`: beyond this many metres a tier is not labelled however large it looks (a bare street name on a house
+  // 200 m off says nothing). `tries`/`examine` bound the line-of-sight work per building and per pick.
+  far: Object.freeze({name: 220, address: 150, inferred: 120, type: 100, street: 60}), tries: 6, examine: 40,
+  half: .5, samples: Object.freeze([.5, .3, .7, .14, .86]), walls: 10, minWall: 4, clear: .5, top: 1.2, eye: 1.65,
+  minAngle: Object.freeze({name: 1.5, address: 2, inferred: 2.5, type: 3, street: 3}), penalty: Object.freeze({name: 0, address: 4, inferred: 7, type: 11, street: 13})});
 const orient = r => r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1];}, 0) > 0 ? 1 : -1;
 // The wall that faces the street: of edges at least 4 m long, the one whose midpoint is nearest a non-footway road
 // (within 40 m), computed once per building and cached. Falls back to the longest edge.
@@ -61,13 +71,10 @@ export function namedAnchors(buildings, x, y, radius = LABELS.radius, roads = []
     // A mapped place sits on its wall where the point is (usually the entrance), not at the wall's midpoint.
     let mx = (p[0]+q[0]) / 2, my = (p[1]+q[1]) / 2;
     if (b.place) {const wx = q[0]-p[0], wy = q[1]-p[1], t = Math.max(.1, Math.min(.9, ((b.place.x-p[0])*wx + (b.place.y-p[1])*wy) / (l*l))); mx = p[0] + t*wx; my = p[1] + t*wy;}
-    // v0.1.45: a plain label is not tied to the street wall. `walls` lists the building's longest outer walls
-    // ([ax, ay, bx, by, nx, ny], the street wall first) and the pill goes on whichever one you are looking at.
-    const walls = [[p[0], p[1], q[0], q[1], nx, ny]];
-    if (!special) {
-      const edges = r.map((u, k) => {const w = r[(k + 1) % r.length]; return {k, u, w, l: Math.hypot(w[0]-u[0], w[1]-u[1])};}).filter(e => e.k !== i && e.l >= LABELS.minWall).sort((a, c) => c.l - a.l).slice(0, LABELS.walls - 1);
-      for (const e of edges) walls.push([e.u[0], e.u[1], e.w[0], e.w[1], s * (e.w[1]-e.u[1]) / e.l, -s * (e.w[0]-e.u[0]) / e.l]);
-    }
+    // A label is not tied to the street wall (v0.1.45). `walls` lists the outer walls of the simplified footprint
+    // ([ax, ay, bx, by, nx, ny], the street wall first, then longest first); the pill goes on whichever is in view.
+    const walls = [[p[0], p[1], q[0], q[1], nx, ny]], sr = r.length > 12 ? simplifyRing(r, 1, 12) : r, ss = orient(sr);
+    for (const e of sr.map((u, k) => {const w = sr[(k + 1) % sr.length]; return {u, w, l: Math.hypot(w[0]-u[0], w[1]-u[1])};}).filter(e => e.l >= LABELS.minWall && !(e.u === p && e.w === q)).sort((a, c) => c.l - a.l).slice(0, LABELS.walls - 1)) walls.push([e.u[0], e.u[1], e.w[0], e.w[1], ss * (e.w[1]-e.u[1]) / e.l, -ss * (e.w[0]-e.u[0]) / e.l]);
     // `px, py`: a point 2 m inside the wall, for the online lookup of this building.
     out.push({id: b.id, buildingId: b.id, walls, infoId: b.place?.id || b.id, special, ...label, info: true, px: mx - nx * 2, py: my - ny * 2, x: mx + nx * LABELS.offset, y: my + ny * LABELS.offset, z: Math.max(LABELS.minLift, Math.min(LABELS.lift, b.height * .45)), nx, ny, wall: [p[0], p[1], q[0], q[1]], height: b.height});
   }
@@ -79,7 +86,7 @@ export function occluders(buildings, x, y, radius = LABELS.occluderRadius) {
   for (const b of buildings) {
     const [a0, c0, a1, c1] = b.bounds;
     if (b.height < 2.5 || Math.hypot(Math.max(a0 - x, 0, x - a1), Math.max(c0 - y, 0, y - c1)) > radius) continue;
-    out.push({id: b.id, ring: simplifyRing(b.rings[0], 1, 12)});
+    out.push({id: b.id, ring: simplifyRing(b.rings[0], 1, 12), height: b.height});
   }
   return out;
 }
@@ -97,61 +104,87 @@ const ringDistance = (ring, x, y) => {
   }
   return inside ? 0 : best;
 };
-// Which anchors to show from (x, y) looking along `heading`: every label in front of the camera whose wall faces you
-// and is not behind another footprint, out to its tier's reach, best first, at most `shown` plain ones plus
-// `LABELS.special` food places and landmarks. Line of sight is tested lazily, best candidate first, so the cost is
-// bounded by what is shown rather than by how many buildings are near.
-export function visibleLabels(anchors, blockers, {x, y, heading}, shown = LABELS.shown) {
-  const h = heading * Math.PI / 180, fx = Math.sin(h), fy = Math.cos(h), plain = [], far = [];
-  const blocked = (a, px, py) => blockers.some(o => o.id !== a.id && o.ring.some((p, i) => crosses(x, y, px, py, p, o.ring[(i + 1) % o.ring.length])));
-  for (const a of anchors) {
-    // Food places and landmarks: named from up to 120 m, on their street wall at the wall's own anchor, but only when
-    // that whole name area is in clear view — its centre and 2 m either side along the wall all have line of sight.
-    if (a.special) {
-      const dx = a.x - x, dy = a.y - y, d = Math.hypot(dx, dy);
-      if (d > (a.special === 'food' ? LABELS.foodDistance : LABELS.specialDistance) || dx * fx + dy * fy < 2 || dx * a.nx + dy * a.ny > 0) continue;
-      const tx = -a.ny * 2, ty = a.nx * 2;
-      if ([[a.x, a.y], [a.x + tx, a.y + ty], [a.x - tx, a.y - ty]].some(([px, py]) => blocked(a, px, py))) continue;
-      far.push({...a, d, near: d});
-      continue;
+// Which anchors to show from (x, y) looking along `heading` (v0.1.47, decided in view space). `half` is the usable
+// half-width of the view in radians. For each building, each outer wall that faces you is clipped to the view; the
+// label goes on the wall with the widest visible part, at the middle of that part, so a picked label is on screen
+// by construction. A lower building in front does not hide a taller one: the label rises up the wall until the
+// sight line clears the roof in between, and only if that would pass the wall's own top is the spot hidden.
+// Best first (apparent width in degrees, less the tier's penalty), at most `shown` plus `LABELS.special` food places
+// and landmarks. `trace`, when given, receives {id, name, tier, reason} for every anchor that is not shown.
+const crossAt = (ax, ay, bx, by, p, q) => {
+  const rx = bx-ax, ry = by-ay, sx = q[0]-p[0], sy = q[1]-p[1], den = rx*sy - ry*sx;
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((p[0]-ax)*sy - (p[1]-ay)*sx) / den, u = ((p[0]-ax)*ry - (p[1]-ay)*rx) / den;
+  return t > 1e-6 && t < 1 - 1e-6 && u >= 0 && u <= 1 ? t : null;
+};
+export function visibleLabels(anchors, blockers, {x, y, heading, half = LABELS.half, eye = LABELS.eye}, shown = LABELS.shown, trace = null) {
+  const h = heading * Math.PI / 180, fx = Math.sin(h), fy = Math.cos(h), T = Math.tan(Math.max(.08, Math.min(1.2, half))), plain = [], far = [];
+  const why = (a, reason) => trace?.push({id: a.id, name: a.name, tier: a.special || a.tier || 'name', reason});
+  // Height a label at (px, py) must reach for the sight line to clear every other footprint in between (0: none).
+  const needed = (a, px, py) => {
+    let z = 0;
+    for (const o of blockers) {
+      if (o.id === a.id) continue;
+      let first = null;
+      for (let i = 0; i < o.ring.length; i++) {const t = crossAt(x, y, px, py, o.ring[i], o.ring[(i + 1) % o.ring.length]); if (t !== null && (first === null || t < first)) first = t;}
+      if (first !== null) z = Math.max(z, eye + ((o.height ?? Infinity) + LABELS.clear - eye) / first);
     }
-    // A tall building fills the view from further off, so its reach grows with height: ×1 up to 15 m, ×2 from 30 m.
-    const tier = a.tier || 'name', reach = (LABELS.reach[tier] ?? LABELS.reach.name) * Math.max(1, Math.min(LABELS.tall, (a.height || 0) / LABELS.tallPer));
-    if (Math.hypot(a.x - x, a.y - y) > reach + 120) continue;
+    return z;
+  };
+  const view = (px, py) => {const dx = px - x, dy = py - y; return [dx * fy - dy * fx, dx * fx + dy * fy];};
+  for (const a of anchors) {
+    // Food places and landmarks keep their own wall and entrance point when that is in clear view: in front, facing
+    // you, inside the view, with its centre and 2 m either side along the wall all unobstructed at label height.
+    if (a.special) {
+      const [u, v] = view(a.x, a.y), d = Math.hypot(u, v);
+      if (d <= (a.special === 'food' ? LABELS.foodDistance : LABELS.specialDistance) && v >= 2 && Math.abs(u) <= v * T && (a.x - x) * a.nx + (a.y - y) * a.ny <= 0) {
+        const tx = -a.ny * 2, ty = a.nx * 2;
+        if (![[a.x, a.y], [a.x + tx, a.y + ty], [a.x - tx, a.y - ty]].some(([px, py]) => needed(a, px, py) > a.z)) {far.push({...a, d, near: d}); continue;}
+      }
+      // Otherwise it is named like any other building, on whichever wall is in view (no pavement pin: `fallback`).
+    }
+    const tier = a.special ? 'name' : a.tier || 'name', min = (LABELS.minAngle[tier] ?? LABELS.minAngle.name) * Math.PI / 180;
     const own = blockers.find(o => o.id === a.id), dist = own ? ringDistance(own.ring, x, y) : Math.hypot(a.x - x, a.y - y), near = dist <= LABELS.nearMax;
-    if (dist > reach) continue;
-    // The pill goes on the wall you are looking at: of the building's long outer walls that face you, the one whose
-    // label point is closest to the centre of view. On that wall it sits where your line of sight meets it; on a wall
-    // you are walking alongside (no meeting point) it sits far enough ahead to be about 15° off centre, so it is on
-    // screen rather than beside your shoulder (v0.1.46). 0.6 m outside the wall either way.
-    const spots = [];
+    if (dist > (LABELS.far[tier] ?? LABELS.far.name)) {why(a, 'too far for this kind of label'); continue;}
+    const spots = []; let reason = 'faces away';
     for (const [ax, ay, bx, by, nx, ny] of a.walls || [[...a.wall, a.nx, a.ny]]) {
       if ((x - ax) * nx + (y - ay) * ny < .3) continue;
-      const wx = bx-ax, wy = by-ay, l = wx*wx + wy*wy || 1, perp = (x - ax) * nx + (y - ay) * ny, ahead = Math.max(4, Math.min(reach * .9, perp / Math.max(LABELS.aim, -(fx * nx + fy * ny)))), tx = x + fx * ahead, ty = y + fy * ahead;
-      const t = Math.max(.08, Math.min(.92, ((tx-ax)*wx + (ty-ay)*wy) / l)), px = ax + t*wx + nx * LABELS.offset, py = ay + t*wy + ny * LABELS.offset;
-      const dx = px - x, dy = py - y, d = Math.hypot(dx, dy), front = dx * fx + dy * fy;
-      // Only spots inside the view cone (about 39° off centre; 60° up close) count: one beside your shoulder would
-      // take a slot and never be on screen.
-      if (d > reach || front < (near ? .5 : 2) || front / d < (near ? LABELS.nearCone : LABELS.cone)) continue;
-      spots.push({px, py, d, off: d / Math.max(.2, front / d)});
+      // Clip the wall to the view: in front (v ≥ 1.5 m; 0.5 m up close) and between the left and right edges.
+      const [ua, va] = view(ax, ay), [ub, vb] = view(bx, by), du = ub - ua, dv = vb - va; let t0 = .04, t1 = .96;
+      for (const [c0, dc] of [[va - (near ? .5 : 1.5), dv], [va * T - ua, dv * T - du], [va * T + ua, dv * T + du]]) {
+        if (Math.abs(dc) < 1e-9) {if (c0 < 0) t1 = -1; continue;}
+        const t = -c0 / dc; if (dc > 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+      }
+      if (t1 - t0 < 1e-3) {if (reason === 'faces away') reason = 'outside the view'; continue;}
+      const th0 = Math.atan2(ua + t0 * du, va + t0 * dv), th1 = Math.atan2(ua + t1 * du, va + t1 * dv), width = Math.abs(th1 - th0);
+      if (width < min && !near) {reason = 'too small in the view'; continue;}
+      // Candidate points along the visible part, the middle bearing first, then either side of it: part of a wall
+      // can be hidden by a building in front while the rest is in plain sight.
+      for (const k of LABELS.samples) {
+        const tm = Math.tan(th0 + (th1 - th0) * k), den = du - dv * tm, t = Math.max(t0, Math.min(t1, Math.abs(den) < 1e-9 ? t0 + (t1 - t0) * k : (va * tm - ua) / den));
+        const px = ax + t * (bx - ax) + nx * LABELS.offset, py = ay + t * (by - ay) + ny * LABELS.offset;
+        spots.push({px, py, d: Math.hypot(px - x, py - y), width, k});
+      }
     }
-    if (!spots.length) continue;
-    spots.sort((p, q) => p.off - q.off);
-    plain.push({...a, spots, close: near, near: dist, d: spots[0].d, score: Math.min(...spots.map(p => p.d)) + (LABELS.penalty[tier] ?? 0)});
+    if (!spots.length) {why(a, reason); continue;}
+    spots.sort((p, q) => q.width - p.width || Math.abs(p.k - .5) - Math.abs(q.k - .5));
+    plain.push({...a, ...(a.special ? {fallback: true} : {}), spots, close: near, near: dist, d: spots[0].d, score: (LABELS.penalty[tier] ?? 0) - Math.min(40, spots[0].width * 180 / Math.PI) - (near ? 40 : 0)});
   }
   plain.sort((a, b) => a.score - b.score || a.d - b.d);
-  const picked = [];
-  // Best wall first; if another footprint hides that spot, the next wall that faces you is tried.
+  const picked = []; let examined = 0;
   for (const {spots, close, ...v} of plain) {
-    if (picked.length >= shown) break;
-    const spot = spots.find(p => !blocked(v, p.px, p.py));
-    if (!spot) continue;
-    // Up close the pill drops to a little below eye level so it is not overhead.
-    picked.push({...v, x: spot.px, y: spot.py, d: spot.d, z: close ? Math.min(v.z, 1.35 + .08 * spot.d, Math.max(2, (v.height || 6) - .5)) : v.z});
+    if (picked.length >= shown || examined >= LABELS.examine) {why(v, 'more than ' + shown + ' labels in view'); continue;}
+    examined++;
+    // Widest wall first; where a roof in between is in the way the label rises, up to 1.2 m below this roofline.
+    let spot = null, z = 0;
+    for (const p of spots.slice(0, LABELS.tries)) {const need = needed(v, p.px, p.py), base = close ? Math.min(v.z, 1.35 + .08 * p.d, Math.max(2, (v.height || 6) - .5)) : v.z; if (need <= base) {spot = p; z = base; break;} if (need <= (v.height || 0) - LABELS.top) {spot = p; z = need; break;}}
+    if (!spot) {why(v, 'hidden behind another building'); continue;}
+    picked.push({...v, x: spot.px, y: spot.py, d: spot.d, z});
   }
   // Landmarks before food at equal footing, then nearest; never more than LABELS.special.
-  const specials = far.sort((a, b) => (a.special === 'landmark' ? 0 : 1) - (b.special === 'landmark' ? 0 : 1) || a.d - b.d).slice(0, LABELS.special);
-  return [...specials, ...picked];
+  const ranked = far.sort((a, b) => (a.special === 'landmark' ? 0 : 1) - (b.special === 'landmark' ? 0 : 1) || a.d - b.d);
+  for (const v of ranked.slice(LABELS.special)) why(v, 'more than ' + LABELS.special + ' places in view');
+  return [...ranked.slice(0, LABELS.special), ...picked];
 }
 // Card rows in order of usefulness; the card shows six, the rest behind "More".
 const LABEL_NAMES = {'cuisine':'Cuisine','opening_hours':'Hours','website':'Website','amenity':'Amenity','shop':'Shop','tourism':'Tourism','building':'Building type','building:use':'Use','start_date':'Built','building:levels':'Floors','height':'Height','architect':'Architect','heritage':'Heritage level','operator':'Operator','office':'Office','addr:housename':'House name','addr:block':'Block','addr:block_number':'Block','denomination':'Denomination','religion':'Religion','description':'Description','wikipedia':'Wikipedia','wikidata':'Wikidata','addr:housenumber':'Number','addr:street':'Street','addr:city':'City'};

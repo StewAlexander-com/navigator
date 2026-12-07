@@ -125,7 +125,9 @@ async function fetchSquare(center,radius,report=null){const r=await downloadSqua
   // Last, and only where OpenStreetMap leaves more than a tenth of the buildings without a number: address points
   // from the open registers Overture publishes, for walking-size squares. Optional like the two requests before it.
   .then(async()=>{if(r.radius>LIMITS.area)return;const before=addressScore(r.parsed.buildings);if(!before.buildings||before.share>=ADDRESS.enough)return;
-   const got=await registerPoints(r.bbox);r.parsed.registerFetch={release:got.release,tiles:got.tiles,bytes:got.bytes,skipped:got.skipped,points:got.points.length,before:before.weakness};if(!got.points.length)return;
+   const got=await registerPoints(r.bbox);r.parsed.registerFetch={release:got.release,tiles:got.tiles,bytes:got.bytes,skipped:got.skipped,points:got.points.length,before:before.weakness};
+   // No register here: nothing changes on screen, but the page is told the lookup ran and found nothing.
+   if(!got.points.length){if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});return;}
    const origin=r.parsed.origin;r.parsed.register=got.points.map(p=>{const [x,y]=toLocal([p.lng,p.lat],origin);return {x,y,num:p.num,street:p.street,dataset:p.dataset,postcode:p.postcode,city:p.city};});
    r.parsed.addresses=attachAddresses(r.parsed.buildings,r.parsed.addressNodes||[],r.parsed.roads,{register:r.parsed.register});
    if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});}).catch(()=>{/* Address registers are optional. */});

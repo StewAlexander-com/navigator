@@ -1,6 +1,6 @@
 # Navigator
 
-A GitHub Pages PWA for bounded, first-person exploration of real OpenStreetMap streets. **v0.1.51 · Prototype G** fills in house numbers from open address registers where OpenStreetMap has few, and scores every area on how many buildings still lack one; it keeps a building's pill on its own wall when the HUD is in the way; it decides building labels in view space, vertically as well as sideways, so every label picked is on screen; it it puts each building's label on the wall you are looking at; it varies every building's colour, windows, roof and default height, and labels every building OpenStreetMap can say something about (name, address, type, or the street it fronts, with inferred labels marked) with an online cross-check when you tap one; it ramps a held move arrow from 2.5 mph up to 35 mph; it budgets buildings by vertices instead of counts — full detail, then façades, then boxes, and a visible note when anything is simplified or left out — and lowers render resolution when frames slow; it draws bridges as raised decks and gives churches, mosques, temples, barns, warehouses and silos their own shapes; it suggests landmarks when you search for a place; it draws street signs readable from every angle and distance; it renders all OSM land cover and fits each place to its setting and climate (checked across 13 regions); it adds junction signposts, street-level pins and a session discovery trail on top of OSM ground surfaces, trees and lane markings on top of a near/far level-of-detail pass (full extrusion to 120 m, flat-shaded silhouettes to 300 m) and a timestamp-keyed driving position track (v0.1.18), retaining the street-sector graph, bounded streaming, shadow alignment and the compass chevron. Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A GitHub Pages PWA for bounded, first-person exploration of real OpenStreetMap streets. **v0.1.52 · Prototype G** fills in house numbers from open address registers where OpenStreetMap has few, and scores every area on how many buildings still lack one; it keeps a building's pill on its own wall when the HUD is in the way; it decides building labels in view space, vertically as well as sideways, so every label picked is on screen; it it puts each building's label on the wall you are looking at; it varies every building's colour, windows, roof and default height, and labels every building OpenStreetMap can say something about (name, address, type, or the street it fronts, with inferred labels marked) with an online cross-check when you tap one; it ramps a held move arrow from 2.5 mph up to 35 mph; it budgets buildings by vertices instead of counts — full detail, then façades, then boxes, and a visible note when anything is simplified or left out — and lowers render resolution when frames slow; it draws bridges as raised decks and gives churches, mosques, temples, barns, warehouses and silos their own shapes; it suggests landmarks when you search for a place; it draws street signs readable from every angle and distance; it renders all OSM land cover and fits each place to its setting and climate (checked across 13 regions); it adds junction signposts, street-level pins and a session discovery trail on top of OSM ground surfaces, trees and lane markings on top of a near/far level-of-detail pass (full extrusion to 120 m, flat-shaded silhouettes to 300 m) and a timestamp-keyed driving position track (v0.1.18), retaining the street-sector graph, bounded streaming, shadow alignment and the compass chevron. Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -93,6 +93,28 @@ Per chunk, not per building, so prepared geometry stays cacheable. Chunks within
 Transition: the full-detail shader fades windows, doors, fascias and siding out between 90 and 150 m, and silhouettes use the same lighting with no façade, so crossing the boundary changes outline slightly, not surface. One fog curve now spans 105–294 m (was 63–176 m). Roads keep their 180 m reach and blend into the ground colour from 130 m so no road edge shows in the wider view.
 
 Resource rule: a near chunk that would exceed the 90,000-vertex full-detail budget is downgraded to silhouettes instead of being omitted. Bundled LA at the start pose: 12 full chunks (45 buildings, 5,463 vertices), 20 silhouette chunks (57 buildings, 3,150 vertices, 105 KiB), chunk update 21.6 ms cold / 1.8 ms warm in Node. Silhouettes are the "flat silhouette" option from the brief; textured billboard impostors are not used (they need offscreen rendering per building and add texture memory). OSM supplies no façade data, so distant façade detail is not lost information.
+
+### International review of v0.1.51, and the tap check made fair (v0.1.52)
+
+Loaded in the app on the live site, each an 800 m square:
+
+| Place | Weakness before → after | What happened |
+|---|---|---|
+| Sydney, Marrickville | 83.0 → 15.5 | G-NAF used (agrees with OSM on 48 of 51); 487 of 568 buildings numbered |
+| Paris 11e | 11.1 → 9.4 | BAN used (787 of 815); OSM already had most |
+| São Paulo, Vila Madalena | 59.3 → 59.3 | Register refused: "agrees with OpenStreetMap on only 44 of 87 buildings here"; labels unchanged |
+| London, Walthamstow | 39.9 → 39.9 | No register; nothing downloaded; OSM labels as before |
+| Tokyo, Setagaya | 92.8 → 89.6 | Register thin and unverifiable; every number from it marked approximate |
+
+Also seen: a type-only building shows as a small-capitals attribute ("APARTMENTS") and its card is headed "Unnamed apartments"; offline, the card opens with its local rows and says nothing was checked.
+
+Faults, all in how the tap check words its verdict:
+
+- A cinema labelled "261 +5" (six address points) was told "Differs: Nominatim reports 267", though 267 is one of the six. A building with several numbers is now confirmed by any of them.
+- A register address was told "Differs: Nominatim reports Tuohy Lane", a service road 31 m away with no number. Anything more than 12 m off that does not confirm the label is now reported neutrally: "Nominatim has no address for this building. The nearest it knows is Tuohy Lane (a road), about 31 m away."
+- "(this building)" was claimed whenever Nominatim's bounding box held the point. It is now claimed only when Nominatim names the same map element.
+- Several unrelated numbers read "324B +2 Marrickville Road"; now "324B Marrickville Road +2".
+- Where no register exists the diagnostics did not show that the lookup had run until the next move; they are refreshed at once.
 
 ### Live review of v0.1.50, and one wording fix (v0.1.51)
 

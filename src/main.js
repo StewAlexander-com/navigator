@@ -153,7 +153,7 @@ function openBuilding(id,name,button=null,v=null){
  info.timer=setTimeout(()=>controller.abort('timeout'),ADDRESS.timeoutMs);
  if(v&&Number.isFinite(v.px))task(async()=>{
   const found=await reverseLookup(toLngLat(v.px,v.py,area.origin),controller.signal);if(!live())return;
-  const result=compareAddress(v,found,osm?id:null);check.textContent=result.text;check.className=`subtle check-${result.verdict}`;
+  const result=compareAddress(v,found,[id,v.buildingId]);check.textContent=result.text;check.className=`subtle check-${result.verdict}`;
   const extra=[];if(found?.name&&found.name!==name)extra.push(['Nominatim name',found.name]);if(found?.kind)extra.push(['Nominatim type',found.kind]);if(found?.place)extra.push(['Place',found.place]);
   $('building-info').append(...dlRows(extra));});
  if(osm)task(async()=>{

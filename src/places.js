@@ -153,7 +153,7 @@ export function roadStart(roads, {x = 0, y = 0, heading = 0} = {}, {face = false
   if (!best) return null;
   if (!best.path && best.d <= (best.road.width || 6) / 2) return {x, y, heading, moved: false, name: best.road.name || ''};
   const along = (Math.atan2(best.dx, best.dy) * 180 / Math.PI + 360) % 360, diff = Math.abs(((heading - along + 540) % 360) - 180);
-  const toward = face && best.d >= 4 && best.d <= 150 ? (Math.atan2(x - best.px, y - best.py) * 180 / Math.PI + 360) % 360 : null;
+  const toward = face && best.d >= 4 && best.d <= 150 ? Math.round((Math.atan2(x - best.px, y - best.py) * 180 / Math.PI + 360) % 360 * 10) / 10 : null;
   return {x: best.px, y: best.py, heading: toward ?? (diff <= 90 ? along : (along + 180) % 360), moved: true, name: best.road.name || ''};
 }
 export const formatPoint = ([lng, lat]) => `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lng).toFixed(4)}° ${lng < 0 ? 'W' : 'E'}`;

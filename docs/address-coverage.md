@@ -36,45 +36,41 @@ address ("Postal: MEBANE 27302").
 
 ## Measurements
 
-Twelve 600 m squares, measured in the browser on the live site on 2026-12-07 with a prototype of the rule (a register
-point within 2 m of a footprint, then the nearest building within 25 m). Share of addressable buildings with a
-house number:
+Thirteen 600 m squares, measured on 2026-12-07 by loading this branch's own `src/overture.js` and `src/addresses.js`
+into a browser on the live site and running them on the OSM API's buildings and Overture's current release
+(2026-11-18.0). Neighbour and street inference were switched off, so the score here counts house numbers only.
 
-| Square | Buildings | OSM only | + register on the building | + nearest | Register |
-|---|---|---|---|---|---|
-| Mebane NC, Elizabeth Lane | 94 | 1 % | 81 % | 82 % | National Address Database |
-| Mebane NC, downtown | 149 | 20 % | 91 % | 92 % | National Address Database |
-| Los Angeles, downtown | 97 | 65 % | 93 % | 93 % | us/ca/los_angeles |
-| Katy TX (Houston suburb) | 103 | 4 % | 47 % | 70 % | National Address Database |
-| Sydney, Marrickville | 373 | 17 % | 85 % | 86 % | au/countrywide |
-| Paris 11e | 616 | 88 % | 89 % | 90 % | fr/75 |
-| Utrecht | 1,204 | 92 % | 96 % | 96 % | BAG |
-| Toronto, The Annex | 523 | 96 % | 97 % | 97 % | ca/countrywide |
-| São Paulo, Vila Madalena | 808 | 43 % | 50 % | 52 % | br/sp |
-| Mexico City, Roma Norte | 621 | 21 % | 49 % | 53 % | mx/countrywide |
-| Tokyo, Setagaya | 957 | 1 % | 6 % | 7 % | jp/tokyo |
-| London, Walthamstow | 1,037 | 66 % | 66 % | 66 % | none |
-| Munich, Schwabing | 477 | 80 % | 80 % | 80 % | none |
+| Square | Buildings | Numbered before → after | Weakness before → after | Register, and its check against OSM |
+|---|---|---|---|---|
+| Mebane NC, Elizabeth Lane | 94 | 1 % → 79 % | 98.9 → 22.3 | National Address Database; nothing in OSM to check against |
+| Mebane NC, downtown | 149 | 20 % → 85 % | 79.9 → 15.8 | National Address Database; agrees on 24 of 27 |
+| Katy TX (Houston suburb) | 103 | 4 % → 66 % | 96.1 → 41.5 | National Address Database; half its numbers are from points beside the house |
+| Sydney, Marrickville | 373 | 17 % → 86 % | 82.6 → 16.5 | au/countrywide (G-NAF); 46 of 48 |
+| Los Angeles, downtown | 97 | 65 % → 91 % | 35.1 → 9.3 | us/ca/los_angeles; 35 of 45 |
+| Paris 11e | 616 | 88 % → 90 % | 11.7 → 10.1 | fr/75 (BAN); 481 of 503 |
+| Utrecht | 1,204 | 92 % → 93 % | 7.9 → 7.4 | BAG; 1,054 of 1,100. The app would not fetch here (OSM is over 90 %) |
+| Toronto, The Annex | 523 | 96 % → 96 % | 3.6 → 3.6 | ca/countrywide; refused, 19 of 59 |
+| São Paulo, Vila Madalena | 808 | 43 % → 43 % | 56.6 → 56.6 | br/sp; refused, 31 of 62 |
+| Mexico City, Roma Norte | 621 | 21 % → 21 % | 78.9 → 78.9 | mx/countrywide; refused, 11 of 45 |
+| Tokyo, Setagaya | 957 | 1 % → 6 % | 99.3 → 95.7 | jp/tokyo; few points, block-and-lot numbers, all marked approximate |
+| London, Walthamstow | 1,037 | 66 % → 66 % | 33.6 → 33.6 | no register |
+| Munich, Schwabing | 477 | 80 % → 80 % | 20.3 → 20.3 | no register |
+| **Mean of the thirteen** | | | **54.2 → 31.7** | |
+
+Downloads ranged from 59 KiB (Tokyo) to 3 MiB (Utrecht, four tiles); no tile was over the caps.
 
 ## Is a register right? Checked against OpenStreetMap
 
-Where a building has a number in OSM and a register point on it, do they agree?
+The last column above is the check: of the buildings that have a number in OSM and a register point on them, how
+many agree. Registers at 78 % and above are used. The three under 50 % (Canada, Brazil, Mexico) place points along
+the street rather than on buildings, so a point lands on the wrong house about as often as the right one; they are
+refused. The app repeats the check in every square: a dataset with at least 12 buildings in common with OSM must
+agree on 60 % of them. With fewer, those three families are refused outright; four families measured at 90 % or
+better (NAD, BAG, G-NAF, BAN) are taken at their word; any other dataset whose points mostly miss the footprints has
+every number marked approximate.
 
-| Square | Register | Agree | |
-|---|---|---|---|
-| Paris 11e | fr/75 (BAN) | 511 of 536 (95 %) | used |
-| Sydney | au/countrywide (G-NAF) | 48 of 51 (94 %) | used |
-| Mebane downtown | National Address Database | 28 of 30 (93 %) | used |
-| Utrecht | BAG | 1,000 of 1,105 (90 %) | used |
-| Los Angeles | us/ca/los_angeles | 40 of 56 (71 %) | used; the misses look like large buildings with several addresses, not checked one by one |
-| São Paulo | br/sp | 46 of 134 (34 %) | refused |
-| Toronto | ca/countrywide | 44 of 144 (31 %) | refused |
-| Mexico City | mx/countrywide | 20 of 66 (30 %) | refused |
-
-The three refused registers place points along the street rather than on buildings, so a point lands on the wrong
-house more often than the right one. The app repeats this check in every square: a dataset with at least 12
-overlapping buildings must agree on 60 % of them. With fewer, those three dataset families are refused outright,
-and any other dataset whose points mostly miss the footprints has every number marked approximate.
+Points beside a building, not on it, are checked separately and the same way: Paris 11 of 12, Sydney 4 of 4,
+Katy 2 of 2, Los Angeles 2 of 5, Mebane 1 of 3. Too few to trust; they are marked "approx" and the tap check remains.
 
 One square per register is thin evidence. The check runs live in every square precisely because of that.
 
@@ -89,5 +85,5 @@ One square per register is thin evidence. The check runs live in every square pr
   and clearly nearest one building are used.
 - **Not fetched:** the bundled Los Angeles demo stays offline-first and makes no register request; squares larger
   than walking size; tiles over 6 MiB or squares over 12 MiB of tiles (Utrecht's four tiles are 16 MiB).
-- **Approximate numbers have little evidence:** 6 of 11 nearest-point numbers agreed with OSM across Paris, Sydney
-  and Los Angeles. They are marked "approx" and the tap check remains.
+- **Approximate numbers have little evidence:** 20 of 26 beside-the-building numbers agreed with OSM across five
+  squares. They are marked "approx" and the tap check remains.

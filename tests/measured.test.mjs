@@ -14,7 +14,7 @@ test('measured heights replace defaults, and a small, low, free-standing untyped
   const house = box('way/1', 0, 0, 12, 10), row1 = box('way/2', 40, 0, 8, 12), row2 = box('way/3', 48.5, 0, 8, 12), big = box('way/4', 0, 40, 30, 20), tagged = box('way/5', 80, 0, 10, 10, {heightDefault: false, height: 21}), none = box('way/6', 120, 0, 10, 10);
   const facts = new Map([['way/1', {height: 4.78}], ['way/2', {height: 5}], ['way/3', {height: 5}], ['way/4', {height: 6.2}], ['way/5', {height: 4}], ['way/9', {height: 3}]]);
   const got = applyMeasured([house, row1, row2, big, tagged, none], facts, {prior: true});
-  assert.deepEqual(got, {buildings: 6, matched: 5, heights: 4, homes: 1});
+  assert.deepEqual(got, {buildings: 6, matched: 5, heights: 4, homes: 1, neighbours: 0});
   assert.equal(house.height, 4.8); assert.equal(house.style.kind, 1); assert.equal(house.style.evidence, 'measured height'); assert.equal(house.style.floorHeight, 4.8, 'one storey');
   assert.equal(row1.style.kind, 0, 'a building in a row is not called a house'); assert.equal(row1.height, 5);
   assert.equal(big.style.kind, 0, 'nor a large one'); assert.equal(big.height, 6.2); assert.equal(big.style.floorHeight, 3.1, 'two storeys');
@@ -28,4 +28,14 @@ test('storeys from a height: a house includes its roof', () => {
   assert.deepEqual([3, 4.8, 5.5, 7.7, 9].map(h => storeys(h, true)), [1, 1, 1, 2, 3]);
   assert.deepEqual([4, 7, 12, 30].map(h => storeys(h, false)), [1, 2, 3, 8]);
   assert.ok(MEASURED.timeoutMs <= 3000);
+});
+test('a small free-standing building with no measurement takes after its measured neighbours', () => {
+  // 104 West Graham Street: 269 m², no height in Overture; the houses around it are measured at 4 to 6 m.
+  const street = [0, 1, 2, 3, 4].map(i => box(`way/${i + 1}`, i * 25, 0, 12, 10)), missed = box('way/104', 50, 30, 18, 15), shop = box('way/200', 0, 60, 18, 15, {style: buildingStyle({building: 'yes', shop: 'bakery'}, {})}), far = box('way/300', 900, 0, 12, 10);
+  const facts = new Map(street.map((b, i) => [b.id, {height: [4.2, 4.8, 5.5, 4.4, 6][i]}]));
+  const got = applyMeasured([...street, missed, shop, far], facts, {prior: true});
+  assert.equal(got.homes, 5); assert.equal(got.neighbours, 1);
+  assert.equal(missed.style.kind, 1); assert.equal(missed.style.evidence, 'measured neighbours'); assert.equal(missed.height, 4.8, 'their median');
+  assert.notEqual(shop.style.kind, 1, 'a shop stays a shop'); assert.equal(shop.height, 10.4);
+  assert.equal(far.style.kind, 0, 'no measured neighbours within reach'); assert.equal(far.height, 10.4);
 });

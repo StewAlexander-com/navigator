@@ -7,7 +7,10 @@ export const MEASURED = Object.freeze({
   min: 2, max: 400,                // metres; anything outside is ignored
   // An untyped, detached footprint this small and this low, in a square of mostly small footprints, is a house.
   home: Object.freeze({area: 300, height: 9, gap: 1}),
-  roofAllowance: 1.2, storey: 2.9, otherStorey: 3.6
+  roofAllowance: 1.2, storey: 2.9, otherStorey: 3.6,
+  // A building with no measurement takes after its measured neighbours: the nearest `k` within `reach` metres, when
+  // at least `enough` of them were measured and `share` of those are houses.
+  neighbours: Object.freeze({k: 6, reach: 150, enough: 4, share: .75})
 });
 // Storeys for a measured height: a house's height includes its roof.
 export const storeys = (height, home) => Math.max(1, Math.round((height - (home ? MEASURED.roofAllowance : 0)) / (home ? MEASURED.storey : MEASURED.otherStorey)));
@@ -21,7 +24,7 @@ function detached(b, all, gap) {
 // Applies facts ({id → {height, floors}}) to parsed buildings, before anything is drawn. Only untagged values change:
 // a height or type OpenStreetMap states always wins. Returns counts for the diagnostics.
 export function applyMeasured(buildings, facts, {prior = false} = {}) {
-  const out = {buildings: buildings.length, matched: 0, heights: 0, homes: 0};
+  const out = {buildings: buildings.length, matched: 0, heights: 0, homes: 0, neighbours: 0};
   for (const b of buildings) {
     const f = facts.get(b.id); if (!f || b.part) continue;
     out.matched++;
@@ -33,6 +36,17 @@ export function applyMeasured(buildings, facts, {prior = false} = {}) {
     const floors = Number(f.floors) >= 1 ? Math.round(f.floors) : storeys(h, style.kind === 1);
     style.floorHeight = Math.max(2.4, Math.min(6, Math.round(b.height / floors * 10) / 10)); if (style.shape) style.tagged = true;
     b.style = style;
+  }
+  // The imagery misses some buildings (104 West Graham Street in Mebane is one). A small, free-standing, untyped
+  // building left without a measurement, among measured houses, is drawn as one of them at their median height.
+  const N = MEASURED.neighbours, centre = b => [(b.bounds[0] + b.bounds[2]) / 2, (b.bounds[1] + b.bounds[3]) / 2], known = buildings.filter(b => b.measured).map(b => ({b, c: centre(b)}));
+  if (prior && known.length >= N.enough) for (const b of buildings) {
+    if (b.measured || !b.heightDefault || b.part || b.hasParts || !b.style?.open || b.style.kind || (b.area ?? Infinity) > MEASURED.home.area) continue;
+    const c = centre(b), near = known.map(k => ({k, d: Math.hypot(k.c[0] - c[0], k.c[1] - c[1])})).filter(n => n.d <= N.reach).sort((p, q) => p.d - q.d).slice(0, N.k);
+    const homes = near.filter(n => n.k.b.style?.kind === 1);
+    if (near.length < N.enough || homes.length / near.length < N.share || !detached(b, buildings, MEASURED.home.gap)) continue;
+    const hs = homes.map(n => n.k.b.height).sort((p, q) => p - q), h = hs[hs.length >> 1];
+    b.height = h; b.heightDefault = false; b.style.kind = 1; b.style.evidence = 'measured neighbours'; b.style.floorHeight = Math.max(2.4, Math.min(6, Math.round(h / storeys(h, true) * 10) / 10)); out.neighbours++;
   }
   return out;
 }

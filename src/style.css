@@ -66,3 +66,5 @@ dialog button{-webkit-user-select:none;user-select:none}
 #building-check:empty{display:none}#building-check{margin:6px 0;padding:6px 10px;border-radius:10px;background:#ffffff14;color:#e5eef0}#building-check.check-confirmed{background:#1f5a3a99}#building-check.check-differs{background:#6a3a1c99}#building-osm[hidden]{display:none}
 /* v0.1.50: a number taken from the nearest address point (not on the building itself) is marked approximate. */
 .building-pill.approx{border-style:dashed;border-color:#cfe8ffb0}.building-pill.approx::after{content:'approx';order:-1;font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.8}
+/* v0.1.50: a building type is an attribute, not a name: small capitals, no bold, so it cannot be read as one. */
+.building-pill.attr b{font-weight:500;font-size:10px;letter-spacing:.09em;text-transform:uppercase;opacity:.85}

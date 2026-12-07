@@ -91,7 +91,7 @@ labels.slots=new Map();labels.pose=null;
 // and street names) and the trail as lng/lat, in memory only.
 const way={junctions:[],junctionRoads:null,signKey:'',pinKey:'',screen:[],visited:new Map(),streets:new Set(),trail:[]};
 // The whole pill is the tap target (v0.1.44); the round "i" stays as the visible cue and the keyboard target.
-function pillElement(){const el=document.createElement('div');el.className='building-pill';el.innerHTML='<span class="pill-text"><b></b><small hidden></small></span><button type="button" aria-label="Building details">i</button>';el.onclick=e=>{e.stopPropagation();const v=labels.slots.get(el.dataset.id)?.v;if(v)openBuilding(el.dataset.info,v.name,el.querySelector('button'),v);};$('building-pills').append(el);return el;}
+function pillElement(){const el=document.createElement('div');el.className='building-pill';el.innerHTML='<span class="pill-text"><b></b><small hidden></small></span><button type="button" aria-label="Building details">i</button>';el.onclick=e=>{e.stopPropagation();const v=labels.slots.get(el.dataset.id)?.v;if(v)openBuilding(el.dataset.info,v.title||v.name,el.querySelector('button'),v);};$('building-pills').append(el);return el;}
 // Usable half-width of the view in radians: the camera's horizontal half-angle (from the vertical field of view
 // fitView() sets and the window's shape), narrowed so a pill centred at the edge of it still fits on screen.
 const viewHalf=()=>{const v=(innerWidth<700?SIGN.fov.phone:SIGN.fov.wide)*Math.PI/360,full=Math.tan(v)*innerWidth/Math.max(1,innerHeight);return Math.atan(full*Math.max(.45,1-200/Math.max(1,innerWidth)));};
@@ -107,7 +107,7 @@ function syncBuildingPills(force=false){
  const seen=new Set();
  for(const v of candidates){seen.add(v.id);let slot=labels.slots.get(v.id);
   if(!slot){if(labels.slots.size>=LABELS.shown+LABELS.special+4)continue;slot={el:pillElement(),first:now,shown:false};labels.slots.set(v.id,slot);
-   const el=slot.el;el.dataset.id=v.id;el.dataset.info=v.infoId||v.id;el.dataset.name=v.name;el.querySelector('b').textContent=v.name;const sub=el.querySelector('small');sub.textContent=v.sub||'';sub.hidden=!v.sub;el.title=[v.name,v.sub,v.basis].filter(Boolean).join(' · ');el.classList.toggle('inferred',v.tier==='inferred'||v.tier==='street');el.classList.toggle('approx',v.tier==='near');el.classList.toggle('minor',v.tier==='type'||v.tier==='street');el.classList.toggle('food',v.special==='food');el.classList.toggle('landmark',v.special==='landmark');}
+   const el=slot.el;el.dataset.id=v.id;el.dataset.info=v.infoId||v.id;el.dataset.name=v.name;el.querySelector('b').textContent=v.name;const sub=el.querySelector('small');sub.textContent=v.sub||'';sub.hidden=!v.sub;el.title=[v.name,v.sub,v.basis].filter(Boolean).join(' · ');el.classList.toggle('inferred',v.tier==='inferred'||v.tier==='street');el.classList.toggle('approx',v.tier==='near');el.classList.toggle('minor',v.tier==='type'||v.tier==='street');el.classList.toggle('attr',v.tier==='type');el.classList.toggle('food',v.special==='food');el.classList.toggle('landmark',v.special==='landmark');}
   slot.v=v;slot.last=now;if(!slot.shown&&now-slot.first>=PILL.debounce)slot.shown=true;}
  let waiting=false;
  for(const [id,slot] of labels.slots){if(seen.has(id)){if(!slot.shown)waiting=true;continue;}if(!fast&&now-slot.last<PILL.grace){waiting=true;continue;}slot.el.remove();labels.slots.delete(id);}
@@ -148,6 +148,7 @@ function openBuilding(id,name,button=null,v=null){
  const live=()=>labels.info===info,osm=/^(way|relation|node)\/\d+$/.test(String(id)),inferred=v?.src==='inferred'||v?.src==='street';
  $('building-title').textContent=name;$('building-osm').hidden=!osm;if(osm)$('building-osm').href=`https://www.openstreetmap.org/${id}`;
  const local=[];
+ if(v?.nameBasis)local.push(['Name',v.nameBasis]);
  if(v?.address)local.push([v.src==='street'?'Street':'Address',v.address+(v.src==='near'?' (approximate)':inferred?' (inferred)':'')]);
  if(v?.postal)local.push(['Postal',v.postal]);
  if(v?.basis)local.push(['Source',v.basis]);else if(v?.address)local.push(['Source','OpenStreetMap address tags on this building.']);
@@ -163,7 +164,10 @@ function openBuilding(id,name,button=null,v=null){
  if(v&&Number.isFinite(v.px))task(async()=>{
   const found=await reverseLookup(toLngLat(v.px,v.py,area.origin),controller.signal);if(!live())return;
   const result=compareAddress(v,found,[id,v.buildingId]);check.textContent=result.text;check.className=`subtle check-${result.verdict}`;
-  const extra=[];if(found?.name&&found.name!==name)extra.push(['Nominatim name',found.name]);if(found?.kind)extra.push(['Nominatim type',found.kind]);if(found?.place)extra.push(['Place',found.place]);
+  const extra=[];
+  // A name Nominatim holds for this very building heads the card when the label had none of its own; a name for
+  // some other object nearby is only reported.
+  if(found?.name&&found.name!==name){const mine=[id,v.buildingId].includes(found.element)||found.inside===true;if(mine&&v.tier!=='name'){$('building-title').textContent=found.name;extra.push(['Name','From Nominatim; not on this building in the map data loaded here.']);}else extra.push(['Nominatim name',found.name]);}if(found?.kind)extra.push(['Nominatim type',found.kind]);if(found?.place)extra.push(['Place',found.place]);
   $('building-info').append(...dlRows(extra));});
  if(osm)task(async()=>{
   const {tags}=await fetchInfo(id,controller.signal);if(!live())return;
@@ -491,7 +495,7 @@ $('map').addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)retu
  player.pitch=Math.max(-20,Math.min(4,player.pitch-(e.clientY-drag.y)*.12));drag.x=e.clientX;drag.y=e.clientY;camera();updateUI();drawMini();start();});
 // A short tap with little movement on a street-level pin (within 44 px of it) opens that place's details card.
 function endLook(e){if(!drag||e.pointerId!==drag.id)return;const tap=e.type==='pointerup'&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<8&&performance.now()-drag.t<500;drag=null;applyMode();start();
- if(!tap)return;let best=null;for(const s of way.screen){const d=Math.hypot(e.clientX-s.x,e.clientY-Math.min(Math.max(e.clientY,s.y-14),s.y+40));if(d<44&&(!best||d<best.d))best={d,p:s.p};}if(best)openBuilding(best.p.id,best.p.name,null,best.p.v);}
+ if(!tap)return;let best=null;for(const s of way.screen){const d=Math.hypot(e.clientX-s.x,e.clientY-Math.min(Math.max(e.clientY,s.y-14),s.y+40));if(d<44&&(!best||d<best.d))best={d,p:s.p};}if(best)openBuilding(best.p.id,best.p.v?.title||best.p.name,null,best.p.v);}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])$('map').addEventListener(event,endLook);
 $('reset').onclick=()=>{stop();
  if(positioning.state.mode==='gps'){player.pitch=0;if(gps.target){[player.x,player.y]=gps.target;}if(positioning.state.course!==null)player.travelBearing=positioning.state.course;camera();drawMini();updateUI();start();notice(gps.target?'Snapped to the latest GPS fix.':'Waiting for a GPS fix.',2500);return;}

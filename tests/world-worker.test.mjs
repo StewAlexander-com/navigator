@@ -8,7 +8,7 @@ import {areaAround} from '../src/sensors.js';
 const snapshot=fs.readFileSync(new URL('../public/osm-snapshot.json',import.meta.url),'utf8');
 const messages=[];globalThis.self={postMessage:m=>messages.push(m)};
 // Neither is the optional address-node request (v0.1.44).
-const cover=u=>decodeURIComponent(u).includes('relation[type=multipolygon]'),addresses=u=>decodeURIComponent(u).includes(';node["addr:housenumber"]'),overpass=u=>u.startsWith('https://overpass-api.de/')&&!cover(u)&&!addresses(u),osmApi=u=>u.startsWith('https://api.openstreetmap.org/');
+const cover=u=>decodeURIComponent(u).includes('relation[type=multipolygon]'),addresses=u=>decodeURIComponent(u).includes('node["addr:housenumber"]'),overpass=u=>u.startsWith('https://overpass-api.de/')&&!cover(u)&&!addresses(u),osmApi=u=>u.startsWith('https://api.openstreetmap.org/');
 const fetched=[];let script=()=>({status:200,body:snapshot});
 // Scripts count square downloads only (`n`), so the optional cover and address requests that trail a download cannot shift them.
 globalThis.fetch=async url=>{fetched.push(String(url));const r=script(String(url),fetched.filter(u=>overpass(u)||osmApi(u)).length);return new Response(r.body??'',{status:r.status,headers:r.headers||{}});};

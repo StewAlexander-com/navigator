@@ -340,16 +340,59 @@ export function attachAddresses(buildings, points = [], roads = [], {numbers = A
   stats.score = addressScore(buildings);
   return stats;
 }
-// The label for a building, or null when nothing is known: {name, sub, tier, address, basis, type}. `tier` is one of
+// Names a building can borrow when it has none of its own (v0.1.50). A type is an attribute, never a name: a
+// building tagged only building=school is an unnamed school. But OSM often holds the name one step away: on a place
+// mapped as a point inside the building (a shop, a clinic), or on the grounds the building stands in (a school or
+// hospital site). `namedThings` collects both from GeoJSON features or raw OSM elements; `attachNames` gives each
+// unnamed building `poi` ({name, count, type}) or `site` ({name, type}).
+const POI_KEYS = ['amenity', 'shop', 'office', 'tourism', 'craft', 'healthcare'], NOT_A_PLACE = /^(parking|parking_space|parking_entrance|bicycle_parking|motorcycle_parking|bench|waste_basket|recycling|vending_machine|atm|toilets|post_box|telephone|fountain|drinking_water|shelter|bicycle_rental|charging_station|taxi|information|artwork|viewpoint|picnic_site|clock)$/;
+const SITE = /^(school|university|college|kindergarten|hospital|clinic|place_of_worship|monastery|library|townhall|courthouse|police|fire_station|prison|community_centre|social_facility|research_institute|marketplace|museum|hotel|zoo|theme_park|mall|stadium|sports_centre)$/;
+const placeType = t => {for (const k of [...POI_KEYS, 'leisure']) if (t[k] && t[k] !== 'yes' && t[k] !== 'no') return pretty(t[k]); return '';};
+export function namedThings(items) {
+  const pois = [], sites = [];
+  for (const {point, ring, tags} of items) {
+    const name = clip(tags?.name || ''); if (!name) continue;
+    if (point) {if (POI_KEYS.some(k => tags[k] && !NOT_A_PLACE.test(tags[k])) && pois.length < 3000) pois.push({x: point[0], y: point[1], name, type: placeType(tags)});}
+    else if (ring && ring.length > 2 && !tags.building && [...POI_KEYS, 'leisure'].some(k => SITE.test(tags[k] || '')) && sites.length < 400) {
+      const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+      sites.push({ring, bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], area: areaOf(ring), name, type: placeType(tags)});
+    }
+  }
+  return {pois, sites};
+}
+export const namedThingsFromFeatures = (features, local) => namedThings(features.map(f => f.geometry?.type === 'Point' ? {point: local(f.geometry.coordinates), tags: f.properties} : f.geometry?.type === 'Polygon' ? {ring: f.geometry.coordinates[0].slice(0, -1).map(local), tags: f.properties} : f.geometry?.type === 'MultiPolygon' ? {ring: f.geometry.coordinates[0][0].slice(0, -1).map(local), tags: f.properties} : null).filter(Boolean));
+export const namedThingsRaw = (raw, local) => namedThings((raw?.elements || []).map(e => !e.tags ? null : e.type === 'node' && Number.isFinite(e.lat) ? {point: local([e.lon, e.lat]), tags: e.tags} : e.type === 'way' && e.geometry?.length > 3 ? {ring: e.geometry.filter(Boolean).slice(0, -1).map(p => local([p.lon, p.lat])), tags: e.tags} : null).filter(Boolean));
+export function attachNames(buildings, {pois = [], sites = []} = {}) {
+  let named = 0;
+  for (const b of buildings) {delete b.poi; delete b.site;}
+  for (const [b, list] of pointsOnFootprints(buildings, pois.map(p => ({...p})), 0)) {
+    if (b.name || b.place) continue;
+    const distinct = [...new Map(list.map(p => [p.name, p])).values()];
+    b.poi = {name: distinct[0].name, count: distinct.length, type: distinct.length === 1 ? distinct[0].type : ''}; named++;
+  }
+  const bySize = sites.slice().sort((a, c) => a.area - c.area);
+  for (const b of buildings) {
+    if (b.name || b.place || b.poi) continue;
+    const x = (b.bounds[0] + b.bounds[2]) / 2, y = (b.bounds[1] + b.bounds[3]) / 2;
+    const site = bySize.find(s => x >= s.bounds[0] && x <= s.bounds[2] && y >= s.bounds[1] && y <= s.bounds[3] && inRing(s.ring, x, y));
+    if (site) {b.site = {name: site.name, type: site.type}; named++;}
+  }
+  return named;
+}
+const guess0 = a => a.src === 'inferred' || a.src === 'near';
+// The label for a building, or null when nothing is known: {name, sub, tier, title, address, basis, nameBasis, type}. `tier` is one of
 // name, address, near (an address point beside the building), inferred, type, street.
 export function buildingLabel(b) {
   const a = b.addr, address = a && a.src !== 'street' ? addressText(a) : '', type = b.what?.type || '';
-  const named = b.place?.name || b.name || b.what?.title || '';
+  const own = b.place?.name || b.name || '', borrowed = own ? '' : b.poi ? b.poi.name + (b.poi.count > 1 ? ` +${b.poi.count - 1}` : '') : b.site?.name || '', named = own || borrowed || b.what?.title || '';
+  // Where a borrowed name came from; a brand or operator standing in for a name says so too.
+  const nameBasis = own ? '' : b.poi ? (b.poi.count > 1 ? `${b.poi.count} places mapped inside this building; the building itself has no name in OpenStreetMap.` : 'A place mapped inside this building; the building itself has no name in OpenStreetMap.') : b.site ? `The ${(b.site.type || 'site').toLowerCase()} grounds this building stands in; the building itself has no name in OpenStreetMap.` : named ? 'The brand or operator tagged on this building; it has no name in OpenStreetMap.' : '';
   const via = a?.dataset ? `${a.dataset}, via Overture Maps` : 'an address register';
   const basis = a?.src === 'register' ? (a.count ? `${a.count} address points inside this building, from ${via}. OpenStreetMap has no number for it.` : `An address point inside this building, from ${via}. OpenStreetMap has no number for it.`) : a?.src === 'near' ? `Approximate: the nearest address point${a.metres ? `, ${a.metres} m from this building` : ''} (${via}). It may belong to a neighbour.` : a?.src === 'inferred' ? `Inferred from its neighbours, numbers ${a.basis[0]} and ${a.basis[1]} on the same side of the street. Not in OpenStreetMap.` : a?.src === 'street' ? 'Inferred: the only named street this building fronts. OpenStreetMap has no house number for it.' : a?.src === 'node' ? (a.count ? `${a.count} OpenStreetMap address points inside this building.` : 'An OpenStreetMap address point inside this building.') : '';
-  const shared = {address: a ? addressText(a) : '', src: a?.src || null, basis, type, ...(a ? {num: a.num, street: a.street} : {}), ...(a?.postcode || a?.city ? {postal: [a.city, a.postcode].filter(Boolean).join(' ')} : {})};
+  // `title` heads the card. Only a name or an address goes there: a type or a street is an attribute of an unnamed building.
+  const shared = {title: named || (a && a.src !== 'street' ? (guess0(a) ? `≈ ${address}` : address) : type ? `Unnamed ${type.charAt(0).toLowerCase()}${type.slice(1)}` : 'Unnamed building'), nameBasis, address: a ? addressText(a) : '', src: a?.src || null, basis, type, ...(a ? {num: a.num, street: a.street} : {}), ...(a?.postcode || a?.city ? {postal: [a.city, a.postcode].filter(Boolean).join(' ')} : {})};
   const guess = a?.src === 'inferred' || a?.src === 'near';
-  if (named) return {name: named, sub: guess ? `≈ ${address}` : address || type, tier: 'name', ...shared};
+  if (named) return {name: named, sub: guess ? `≈ ${address}` : address || type || b.poi?.type || b.site?.type || '', tier: 'name', ...shared};
   if (guess) return {name: `≈ ${address}`, sub: type, tier: a.src === 'near' ? 'near' : 'inferred', ...shared};
   if (address) return {name: address, sub: type, tier: 'address', ...shared};
   if (type) return {name: type, sub: a?.src === 'street' ? a.street : '', tier: 'type', ...shared};

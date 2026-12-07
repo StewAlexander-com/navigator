@@ -95,10 +95,13 @@ function pillElement(){const el=document.createElement('div');el.className='buil
 // Usable half-width of the view in radians: the camera's horizontal half-angle (from the vertical field of view
 // fitView() sets and the window's shape), narrowed so a pill centred at the edge of it still fits on screen.
 const viewHalf=()=>{const v=(innerWidth<700?SIGN.fov.phone:SIGN.fov.wide)*Math.PI/360,full=Math.tan(v)*innerWidth/Math.max(1,innerHeight);return Math.atan(full*Math.max(.45,1-200/Math.max(1,innerWidth)));};
+// How steeply a sight line may climb and still be on screen: the tangent of the camera's pitch plus 80 % of the
+// upper half of its vertical field of view (the top fifth is header and compass).
+const viewRise=()=>Math.tan((player.pitch+(innerWidth<700?SIGN.fov.phone:SIGN.fov.wide)*.4)*Math.PI/180);
 function syncBuildingPills(force=false){
  const now=performance.now(),fast=positioning.state.mode==='gps'&&(gps.speed??0)>PILL.maxSpeed;
- const pose=`${player.x.toFixed(1)},${player.y.toFixed(1)},${Math.round(player.heading/2)},${labels.anchors.length},${innerWidth}x${innerHeight}`;
- let candidates;if(!ready||fast)candidates=[];else if(!force&&pose===labels.pose&&labels.visible)candidates=labels.visible;else{labels.trace=[];candidates=visibleLabels(labels.anchors,labels.blockers,{...player,half:viewHalf()},LABELS.shown,labels.trace);}
+ const pose=`${player.x.toFixed(1)},${player.y.toFixed(1)},${Math.round(player.heading/2)},${Math.round(player.pitch/2)},${labels.anchors.length},${innerWidth}x${innerHeight}`;
+ let candidates;if(!ready||fast)candidates=[];else if(!force&&pose===labels.pose&&labels.visible)candidates=labels.visible;else{labels.trace=[];candidates=visibleLabels(labels.anchors,labels.blockers,{...player,half:viewHalf(),rise:viewRise()},LABELS.shown,labels.trace);}
  // Only a real pick is cached: before the scene is ready (or while driving) the next tick must pick again.
  labels.pose=ready&&!fast?pose:null;labels.visible=candidates;
  const seen=new Set();
@@ -123,7 +126,7 @@ function placeBuildingPills(project){
   const a=on?project(v.x,v.y,v.z):null;
   if(on){const strict=v.special&&!v.fallback,k=strict?1:Math.max(.7,Math.min(1,1.06-v.d/190)),w=(el.offsetWidth||140)*k,h=(el.offsetHeight||34)*k,cx=Math.max(w/2+8,Math.min(innerWidth-w/2-8,a.x));
    if(!a.visible||a.y<20||a.y>innerHeight-20||Math.abs(cx-a.x)>w*.6){on=false;slot.state='off screen';}
-   else{const rect={x:cx-w/2,y:a.y-h/2,w,h},p=place(rect,taken,view),top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),up=Math.max(strict?48:28,top.visible?a.y-top.y:0),shift=p.y-rect.y;
+   else{const rect={x:cx-w/2,y:a.y-h/2,w,h},p=place(rect,taken,view),top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),up=Math.max(strict?48:28,Number.isFinite(top.y)?a.y-Math.max(20,top.y):0),shift=p.y-rect.y;
     if(p.scale<1||shift>(strict?48:28)||-shift>up){on=false;slot.state='no room on screen';}else{el.style.left=cx+'px';el.style.top=(p.y+h/2)+'px';el.style.scale=k<1?k.toFixed(2):'';taken.push(placedRect(rect,p));}}}
   el.classList.toggle('on',on);if(on&&v.special&&!v.fallback)pins.push(v);}
  placePins(pins,project);

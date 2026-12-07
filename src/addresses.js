@@ -29,6 +29,9 @@ export const ADDRESS = Object.freeze({
   // measured: under 35 % agreement in Toronto, São Paulo and Mexico City) are refused and others need `insideShare`
   // of their points to sit on a footprint.
   nearReach: 30, nearClear: 1.5, frontReach: 8, minOverlap: 12, agree: .6, insideShare: .5, distrust: /^(ca\/countrywide|br\/|mx\/)/i,
+  // Datasets measured at 90 % agreement or better where they could be checked (Mebane, Utrecht, Sydney, Paris):
+  // their points on a footprint count as that building's even in a square with too little OSM to check.
+  trust: /^(National Address Database$|BAG|au\/|fr\/)/i,
   // Fetch a register for a square only when fewer than this share of its addressable buildings have a number.
   enough: .9,
   // Weakness of a building by what is known of its number: 0 a number from OSM or a register point on the building,
@@ -187,7 +190,7 @@ function attachRegister(buildings, points) {
     if (entry.overlap >= ADDRESS.minOverlap) {
       if (entry.agree / entry.overlap < ADDRESS.agree) {entry.why = `agrees with OpenStreetMap on only ${entry.agree} of ${entry.overlap} buildings here`; continue;}
     } else if (ADDRESS.distrust.test(dataset)) {entry.why = 'known to be loosely placed, and too few OpenStreetMap numbers here to check it'; continue;}
-    else if (share < ADDRESS.insideShare) entry.loose = true;
+    else if (share < ADDRESS.insideShare && !ADDRESS.trust.test(dataset)) entry.loose = true;
     entry.used = true;
     const about = p => ({dataset, ...(p.postcode ? {postcode: p.postcode} : {}), ...(p.city ? {city: p.city} : {})});
     // Points on a footprint. When most of a dataset's points miss the footprints (parcel or kerb points) and there

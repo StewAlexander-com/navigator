@@ -61,3 +61,42 @@ test('arrival snaps to the nearest street centre line, never staying off-road',(
  assert.equal(roadStart([{name:'Far Road',highway:'primary',width:10,points:[[0,400],[10,400]]}],{x:0,y:0}).y,400);
  assert.equal(roadStart([],{x:0,y:0}),null);
 });
+import {parseAddress} from '../src/places.js';
+test('v0.1.56: a typed address is split into number, street and place',()=>{
+ assert.deepEqual(parseAddress('104 Elizabeth LN Mebane, NC 27302'),{num:'104',street:'Elizabeth LN',place:'Mebane, NC 27302'});
+ assert.deepEqual(parseAddress('104 Elizabeth Ln'),{num:'104',street:'Elizabeth Ln',place:''});
+ assert.deepEqual(parseAddress('10 Downing Street, London'),{num:'10',street:'Downing Street',place:'London'});
+ assert.deepEqual(parseAddress('221B Baker St London'),{num:'221B',street:'Baker St',place:'London'});
+ assert.equal(parseAddress('Mebane'),null);assert.equal(parseAddress('27302'),null);assert.equal(parseAddress('36.1 -79.3'),null);
+});
+// The live case: Nominatim has no "104 Elizabeth Lane" in Mebane. The street is filed under Haw River with no house
+// numbers; the address register has the house, with Mebane as its postal city.
+const street={lat:'36.0992021',lon:'-79.3491509',category:'highway',type:'residential',name:'Elizabeth Lane',display_name:'Elizabeth Lane, Haw River, Alamance County, North Carolina, 27258, United States',address:{town:'Haw River',state:'North Carolina',country:'United States'},boundingbox:['36.0986990','36.0997051','-79.3499443','-79.3483575']};
+const elsewhere=(town,state,lat,lon)=>({lat,lon,category:'place',type:'house',name:'',display_name:`104, Elizabeth Lane, ${town}, ${state}, United States`,address:{house_number:'104',town,state,country:'United States'}});
+const nominatim=log=>async url=>{const u=new URL(url),q=u.searchParams.get('q');log.push(u.search);
+ const hits=u.searchParams.get('bounded')?[street,street]:q==='Mebane, NC 27302'?[{lat:'36.096',lon:'-79.267',name:'Mebane'}]:/^104 Elizabeth L[nN]$/.test(q)?[elsewhere('Middletown','Connecticut','41.52','-72.62'),elsewhere('Matthews','North Carolina','35.11','-80.75')]:[];
+ return {ok:true,json:async()=>hits};};
+const house={num:'104',street:'ELIZABETH Lane',city:'MEBANE',postcode:'27302',lat:36.09934,lng:-79.34943},registerOf=asked=>async bbox=>{asked.push(bbox);return [{...house,num:'102',lat:36.0992},house];};
+test('v0.1.56: an address the map files under another town is found through its street and the address register',async()=>{
+ const log=[],asked=[],waits=[];
+ const list=await searchPlaces('104 Elizabeth LN Mebane, NC 27302',nominatim(log),5,{register:registerOf(asked),wait:async ms=>{waits.push(ms);}});
+ assert.equal(log.length,3,'as typed, the place, the street near it');assert.deepEqual(waits,[1100,1100],'a second apart');
+ assert.match(log[2],/q=Elizabeth%20LN&viewbox=-79\.6170,36\.4460,-78\.9170,35\.7460&bounded=1/);
+ assert.equal(list.length,1,'the same way twice is one street');
+ assert.deepEqual(list[0],{point:[-79.34943,36.09934],name:'104 Elizabeth Lane',detail:'Mebane, North Carolina 27302 · from the address register',exact:true});
+ const [s,w,n,e]=asked[0];assert.ok(s<36.0987&&n>36.0997&&w<-79.3499&&e>-79.3484&&n-s<.01,'the register is asked for the street only');
+});
+test('v0.1.56: with no place typed the search looks near where the map is, and lists far matches after, nearest first',async()=>{
+ const log=[];const list=await searchPlaces('104 Elizabeth Ln',nominatim(log),5,{near:[-79.3,36.1],register:registerOf([]),wait:async()=>{}});
+ assert.equal(log.length,2);assert.deepEqual(list.map(c=>c.detail.split(' · ')[0].split(',')[0]),['Mebane','Matthews','Middletown']);assert.equal(list[0].exact,true);
+ const far=await searchPlaces('104 Elizabeth Ln',nominatim([]),5,{wait:async()=>{}});assert.equal(far.length,2,'no place and no map position: the plain answer');assert.equal(far[0].exact,undefined);
+});
+test('v0.1.56: without the register, or without the number in it, the street is offered and says so; failures keep the first answer',async()=>{
+ const list=await searchPlaces('104 Elizabeth LN Mebane, NC 27302',nominatim([]),5,{wait:async()=>{}});
+ assert.equal(list[0].name,'Elizabeth Lane');assert.match(list[0].detail,/the street; number 104 is not on the map/);assert.equal(list[0].street,true);
+ const down=await searchPlaces('104 Elizabeth LN Mebane, NC 27302',nominatim([]),5,{register:async()=>{throw new Error('offline');},wait:async()=>{}});assert.equal(down[0].street,true);
+ let n=0;const flaky=async url=>{if(n++)throw new Error('busy');return nominatim([])(url);};
+ assert.equal((await searchPlaces('104 Elizabeth Ln',flaky,5,{near:[-79.3,36.1],wait:async()=>{}})).length,2);
+ // An address Nominatim does have, in the place typed, is returned as before with one request.
+ const log=[];await searchPlaces('10 Downing Street, London',async url=>{log.push(url);return {ok:true,json:async()=>[{lat:'51.5',lon:'-0.12',name:'10 Downing Street',address:{house_number:'10',city:'London'}}]};});assert.equal(log.length,1);
+});

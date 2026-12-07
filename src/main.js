@@ -12,6 +12,7 @@ import {progressFraction, progressText, updateRate} from './progress.js';
 import {indoorVerdict, INDOOR} from './indoor.js';
 import {place, placedRect, overlapCount, intersects, fitPill} from './layout.js';
 import {standingHeight} from './structures.js';
+import {latestRelease,addressArchive} from './overture.js';
 import {parseCoordinates,searchPlaces,searchLandmarks,formatPoint,roadStart} from './places.js';
 import {visibleLabels,infoRows,fetchInfo,LABELS} from './building-labels.js';
 import {reverseLookup,compareAddress,wikiSummary,ADDRESS} from './addresses.js';
@@ -569,9 +570,13 @@ $('place-form').onsubmit=async e=>{
  if(point){showChoices([]);if(busy){$('place-status').textContent='An area is still loading. Try again in a moment.';return;}$('place-dialog').close();explorePlace(point,null);return;}
  if(text===placeSearch.text&&placeSearch.choices.length){goToChoice(placeSearch.choices[0]);return;}
  $('place-go').disabled=true;showChoices([]);$('place-status').textContent='Looking up that place with OpenStreetMap Nominatim…';
- try{const choices=await searchPlaces(text);placeSearch.text=text;
+ // An address is searched loosely (places.js): near the place typed, or near where the map is when none is typed
+ // (never in GPS mode: the search must not reveal where you are), with house numbers from the address register.
+ const o=positioning.state.mode==='gps'?null:explore.point||area.origin,near=o?[Math.round(o[0]*10)/10,Math.round(o[1]*10)/10]:null;
+ const register=async bbox=>{placeSearch.archive||=addressArchive(await latestRelease());return (await placeSearch.archive.points(bbox)).points;};
+ try{const choices=await searchPlaces(text,fetch,undefined,{near,register});placeSearch.text=text;
   if(!choices.length){$('place-status').textContent='No place found. Check the spelling, add a region or country, or use coordinates such as 36.0957, -79.2670.';return;}
-  showChoices(choices);findLandmarks(choices[0]);$('place-status').textContent=choices.length>1?'Several places match. Pick the one you mean.':'Check this is the right place, then go.';}
+  showChoices(choices);findLandmarks(choices[0]);$('place-status').textContent=choices[0].exact?(choices.length>1?'Found that address. Other matches are listed below it.':'Found that address.'):choices[0].street?'Found the street, but not that house number.':choices.length>1?'Several places match. Pick the one you mean.':'Check this is the right place, then go.';}
  catch(error){$('place-status').textContent=`Place search is unavailable (${error.message}). Coordinates still work.`;}
  finally{$('place-go').disabled=false;}
 };

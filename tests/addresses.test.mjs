@@ -102,6 +102,9 @@ test('v0.1.50 a register is checked against OpenStreetMap in each square and ref
  // Fourteen buildings OSM numbers; the register puts the right number on 12 of them: used, and it numbers the rest.
  const good=row(16);let stats=attachAddresses(good,[],[oak],{numbers:false,streets:false,register:good.map((b,k)=>({x:k*20+6,y:12,num:String(k<12?100+2*k:k<14?7:100+2*k),street:'Oak Street',dataset:'fr/75/statewide'}))});
  assert.equal(stats.register[0].used,true);assert.equal(stats.register[0].agree,12);assert.equal(stats.register[0].overlap,14);assert.equal(good[15].addr.num,'130');assert.equal(good[12].addr.num,'124','a disagreeing register point never replaces OSM');
+ // Numbers compare without case or spaces, and a building with several OSM address nodes matches on any of them.
+ const fr=row(14).map((b,k)=>k?b:house(0));stats=attachAddresses(fr,[{x:4,y:12,num:'12 bis',street:'Rue A'},{x:8,y:12,num:'3',street:'Rue B'}],[oak],{numbers:false,streets:false,register:fr.map((b,k)=>({x:k*20+6,y:12,num:k?String(100+2*k):'12BIS',street:'Oak Street',dataset:'fr/75'}))});
+ assert.equal(fr[0].addr.num,'12 bis +1');assert.equal(stats.register[0].agree,14);assert.equal(stats.register[0].overlap,14);
  // The same register shifted one house along agrees nowhere: refused, and nothing is taken from it.
  const bad=row(16);stats=attachAddresses(bad,[],[oak],{numbers:false,streets:false,register:bad.map((b,k)=>({x:k*20+6,y:12,num:String(102+2*k),street:'Oak Street',dataset:'xx/shifted'}))});
  assert.equal(stats.register[0].used,false);assert.match(stats.register[0].why,/agrees with OpenStreetMap on only 0 of 14 buildings here/);assert.equal(bad[15].addr,undefined);

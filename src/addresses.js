@@ -109,7 +109,8 @@ function addressFrom(list, src) {
   const first = distinct[0], sameStreet = distinct.every(p => normStreet(p.street) === normStreet(first.street)), nums = distinct.map(p => whole(p.num));
   let num = first.num;
   if (distinct.length > 1) num = sameStreet && nums.every(v => v !== null) ? `${Math.min(...nums)}–${Math.max(...nums)}` : `${first.num} +${distinct.length - 1}`;
-  return {num, street: first.street, src, ...(distinct.length > 1 ? {count: distinct.length} : {})};
+  // `all` keeps every number behind a range or a count, for comparing sources.
+  return {num, street: first.street, src, ...(distinct.length > 1 ? {count: distinct.length, all: distinct.map(p => p.num)} : {})};
 }
 // OSM address nodes onto footprints. A building's own tags always win.
 function attachNodes(buildings, points) {
@@ -122,12 +123,16 @@ function attachNodes(buildings, points) {
   return n;
 }
 const footprintDistance = (b, x, y) => {const r = b.rings[0]; if (inRing(r, x, y)) return 0; let d = Infinity; for (let k = 0; k < r.length; k++) d = Math.min(d, segDist(r[k], r[(k + 1) % r.length], x, y)); return d;};
-const sameNumber = (osm, list) => {
-  const mine = String(osm).toLowerCase().split(/[;,]/).map(v => v.trim()), theirs = list.map(p => String(p.num).toLowerCase().trim()), ints = list.map(p => whole(p.num)).filter(v => v !== null), n = whole(mine[0]);
+// Do a building's OSM address and the register points on it name the same number? Numbers compare without case or
+// spaces ("12 bis" is "12bis"); a building with several numbers matches on any of them, or on a range that holds one.
+const squash = v => String(v).toLowerCase().replace(/\s+/g, '');
+const sameNumber = (addr, list) => {
+  const mine = (addr.all || String(addr.num).split(/[;,]/)).map(squash), theirs = list.map(p => squash(p.num));
   if (mine.some(v => theirs.includes(v))) return true;
-  const range = String(osm).match(/^(\d+)\s*[-–]\s*(\d+)$/);
-  if (range && ints.some(v => v >= +range[1] && v <= +range[2])) return true;
-  return n !== null && ints.length > 1 && n >= Math.min(...ints) && n <= Math.max(...ints);
+  const ints = theirs.map(whole).filter(v => v !== null), span = v => {const m = String(v).match(/^(\d+)[-–](\d+)$/); return m ? [+m[1], +m[2]] : whole(v) !== null ? [whole(v), whole(v)] : null;};
+  const spans = mine.map(span).filter(Boolean);
+  if (spans.some(([lo, hi]) => ints.some(v => v >= lo && v <= hi))) return true;
+  return ints.length > 1 && spans.some(([lo, hi]) => lo >= Math.min(...ints) && hi <= Math.max(...ints));
 };
 // Register points onto footprints (see ADDRESS.nearReach). OSM's own numbers are never replaced; they are the
 // yardstick each dataset is checked against in this square. Returns [{dataset, points, used, why, agree, overlap,
@@ -140,7 +145,7 @@ function attachRegister(buildings, points) {
   for (const [dataset, list] of byDataset) {
     const on = pointsOnFootprints(buildings, list), entry = {dataset, points: list.length, used: false, why: '', agree: 0, overlap: 0, inside: 0, near: 0};
     report.push(entry);
-    for (const [b, pts] of on) if (b.addr && ['osm', 'node'].includes(b.addr.src) && b.addr.num) {entry.overlap++; if (sameNumber(b.addr.num, pts)) entry.agree++;}
+    for (const [b, pts] of on) if (b.addr && ['osm', 'node'].includes(b.addr.src) && b.addr.num) {entry.overlap++; if (sameNumber(b.addr, pts)) entry.agree++;}
     const share = list.filter(p => !p.loose).length / list.length;
     if (entry.overlap >= ADDRESS.minOverlap) {
       if (entry.agree / entry.overlap < ADDRESS.agree) {entry.why = `agrees with OpenStreetMap on only ${entry.agree} of ${entry.overlap} buildings here`; continue;}

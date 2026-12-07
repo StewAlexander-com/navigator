@@ -21,6 +21,16 @@ test('visibility (v0.1.44): every label in front, facing and unoccluded, out to 
  const many=visibleLabels(namedAnchors(row,0,0),occluders(row,0,0),{x:0,y:0,heading:90});
  assert.ok(many.length>3&&many.length<=LABELS.shown,`${many.length}`);assert.ok(many.every((v,i)=>i===0||v.score>=many[i-1].score));assert.ok(many.every(v=>v.tier==='address'&&v.d<=LABELS.reach.address));
 });
+test('v0.1.45: the pill goes on the wall you are looking at, not only the street wall',()=>{
+ // A 40 m square block whose street wall (edge 3, x = 0) faces west; the viewer stands south of it looking north.
+ const block=box('way/1',0,0,40,40,{name:'Block',frontEdge:3}),a=namedAnchors([block],20,-20),o=occluders([block],20,-20);
+ assert.equal(a[0].walls.length,4);assert.ok(a[0].walls[0][4]===-1&&Math.abs(a[0].walls[0][5])<1e-9,'street wall first');
+ const south=visibleLabels(a,o,{x:20,y:-20,heading:0});assert.equal(south.length,1);assert.ok(Math.abs(south[0].y+.6)<1e-6&&Math.abs(south[0].x-20)<1e-6,`on the south wall, straight ahead: ${south[0].x},${south[0].y}`);
+ const west=visibleLabels(a,o,{x:-20,y:20,heading:90});assert.ok(Math.abs(west[0].x+.6)<1e-6,'from the street side it is on the street wall');
+ assert.equal(visibleLabels(a,o,{x:20,y:-20,heading:180}).length,0,'not when looking away');
+ // Food places and landmarks keep their one wall.
+ const cafe=box('way/2',0,0,40,40,{name:'Cafe',kind:'food',frontEdge:3});assert.equal(namedAnchors([cafe],20,-20)[0].walls.length,1);
+});
 test('v0.1.44 label tiers: name, then OSM address, then inferred (marked), then type, then street; nothing known gets no pill',()=>{
  const b=[box('way/1',10,0,10,10,{name:'Hall',addr:{num:'5',street:'Oak Street',src:'osm'}}),box('way/2',10,20,10,10,{addr:{num:'7',street:'Oak Street',src:'osm'},what:{type:'Apartments'}}),
   box('way/3',10,40,10,10,{addr:{num:'9',street:'Oak Street',src:'inferred',basis:['7','11']}}),box('way/4',10,60,10,10,{what:{type:'Warehouse'}}),box('way/5',10,80,10,10,{addr:{num:'',street:'Oak Street',src:'street'}}),box('way/6',10,100,10,10)];

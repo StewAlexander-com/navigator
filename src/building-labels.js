@@ -8,7 +8,7 @@ import {buildingLabel} from './addresses.js';
 // `shown` plain pills at once, the best first; each tier is readable out to its `reach` (metres) and pays `penalty`
 // metres in the ranking, so a name 40 m away beats a bare street label 20 m away.
 export const LABELS = Object.freeze({radius: 175, occluderRadius: 160, shown: 10, special: 3, specialDistance: 150, foodDistance: 85, near: 6, nearMax: 9, maxDistance: 120, lift: 5, minLift: 2.4, offset: .6, closeDistance: 2.5, api: 'https://api.openstreetmap.org/api/0.6',
-  reach: Object.freeze({name: 70, address: 55, inferred: 45, type: 35, street: 30}), penalty: Object.freeze({name: 0, address: 8, inferred: 14, type: 22, street: 26})});
+  walls: 6, minWall: 5, reach: Object.freeze({name: 70, address: 55, inferred: 45, type: 35, street: 30}), penalty: Object.freeze({name: 0, address: 8, inferred: 14, type: 22, street: 26})});
 const orient = r => r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1];}, 0) > 0 ? 1 : -1;
 // The wall that faces the street: of edges at least 4 m long, the one whose midpoint is nearest a non-footway road
 // (within 40 m), computed once per building and cached. Falls back to the longest edge.
@@ -61,8 +61,15 @@ export function namedAnchors(buildings, x, y, radius = LABELS.radius, roads = []
     // A mapped place sits on its wall where the point is (usually the entrance), not at the wall's midpoint.
     let mx = (p[0]+q[0]) / 2, my = (p[1]+q[1]) / 2;
     if (b.place) {const wx = q[0]-p[0], wy = q[1]-p[1], t = Math.max(.1, Math.min(.9, ((b.place.x-p[0])*wx + (b.place.y-p[1])*wy) / (l*l))); mx = p[0] + t*wx; my = p[1] + t*wy;}
+    // v0.1.45: a plain label is not tied to the street wall. `walls` lists the building's longest outer walls
+    // ([ax, ay, bx, by, nx, ny], the street wall first) and the pill goes on whichever one you are looking at.
+    const walls = [[p[0], p[1], q[0], q[1], nx, ny]];
+    if (!special) {
+      const edges = r.map((u, k) => {const w = r[(k + 1) % r.length]; return {k, u, w, l: Math.hypot(w[0]-u[0], w[1]-u[1])};}).filter(e => e.k !== i && e.l >= LABELS.minWall).sort((a, c) => c.l - a.l).slice(0, LABELS.walls - 1);
+      for (const e of edges) walls.push([e.u[0], e.u[1], e.w[0], e.w[1], s * (e.w[1]-e.u[1]) / e.l, -s * (e.w[0]-e.u[0]) / e.l]);
+    }
     // `px, py`: a point 2 m inside the wall, for the online lookup of this building.
-    out.push({id: b.id, infoId: b.place?.id || b.id, special, ...label, info: true, px: mx - nx * 2, py: my - ny * 2, x: mx + nx * LABELS.offset, y: my + ny * LABELS.offset, z: Math.max(LABELS.minLift, Math.min(LABELS.lift, b.height * .45)), nx, ny, wall: [p[0], p[1], q[0], q[1]], height: b.height});
+    out.push({id: b.id, buildingId: b.id, walls, infoId: b.place?.id || b.id, special, ...label, info: true, px: mx - nx * 2, py: my - ny * 2, x: mx + nx * LABELS.offset, y: my + ny * LABELS.offset, z: Math.max(LABELS.minLift, Math.min(LABELS.lift, b.height * .45)), nx, ny, wall: [p[0], p[1], q[0], q[1]], height: b.height});
   }
   return out;
 }
@@ -109,24 +116,35 @@ export function visibleLabels(anchors, blockers, {x, y, heading}, shown = LABELS
       continue;
     }
     const tier = a.tier || 'name', reach = LABELS.reach[tier] ?? LABELS.reach.name;
-    if (Math.hypot(a.x - x, a.y - y) > reach + 40) continue;
-    const own = blockers.find(o => o.id === a.id), dist = own ? ringDistance(own.ring, x, y) : Math.hypot(a.x - x, a.y - y);
-    let px = a.x, py = a.y, pz = a.z;
-    // Up close the wall's midpoint can be far to the side or high overhead, so the pill goes to the point of the street
-    // wall nearest where you are looking (4 m ahead), 0.6 m outside it, a little below eye level.
-    if (dist <= LABELS.nearMax && a.wall) {
-      const [ax, ay, bx, by] = a.wall, wx = bx-ax, wy = by-ay, l = wx*wx + wy*wy || 1, tx = x + fx * 4, ty = y + fy * 4;
-      const t = Math.max(.05, Math.min(.95, ((tx-ax)*wx + (ty-ay)*wy) / l));
-      px = ax + t*wx + a.nx * LABELS.offset; py = ay + t*wy + a.ny * LABELS.offset;
+    if (Math.hypot(a.x - x, a.y - y) > reach + 120) continue;
+    const own = blockers.find(o => o.id === a.id), dist = own ? ringDistance(own.ring, x, y) : Math.hypot(a.x - x, a.y - y), near = dist <= LABELS.nearMax;
+    if (dist > reach) continue;
+    // The pill goes on the wall you are looking at: of the building's long outer walls that face you, the one whose
+    // label point is closest to the centre of view. On that wall it sits where your line of sight meets it (the wall
+    // point nearest a target ahead of you: 4 m up close, the wall's own distance otherwise), 0.6 m outside.
+    const spots = [];
+    for (const [ax, ay, bx, by, nx, ny] of a.walls || [[...a.wall, a.nx, a.ny]]) {
+      if ((x - ax) * nx + (y - ay) * ny < .3) continue;
+      const wx = bx-ax, wy = by-ay, l = wx*wx + wy*wy || 1, ahead = near ? 4 : Math.max(4, Math.min(reach, (x - ax) * nx + (y - ay) * ny)), tx = x + fx * ahead, ty = y + fy * ahead;
+      const t = Math.max(.08, Math.min(.92, ((tx-ax)*wx + (ty-ay)*wy) / l)), px = ax + t*wx + nx * LABELS.offset, py = ay + t*wy + ny * LABELS.offset;
+      const dx = px - x, dy = py - y, d = Math.hypot(dx, dy), front = dx * fx + dy * fy;
+      if (d > reach || front < (near ? .5 : 2)) continue;
+      spots.push({px, py, d, off: d / Math.max(.2, front / d)});
     }
-    const dx = px - x, dy = py - y, d = Math.hypot(dx, dy);
-    if (dist <= LABELS.nearMax) pz = Math.min(pz, 1.35 + .08 * d, Math.max(2, (a.height || 6) - .5));
-    if (d > reach || dx * fx + dy * fy < (dist <= LABELS.nearMax ? .5 : 2) || dx * a.nx + dy * a.ny > 0) continue;
-    plain.push({...a, x: px, y: py, z: pz, d, near: dist, score: d + (LABELS.penalty[tier] ?? 0)});
+    if (!spots.length) continue;
+    spots.sort((p, q) => p.off - q.off);
+    plain.push({...a, spots, close: near, near: dist, d: spots[0].d, score: Math.min(...spots.map(p => p.d)) + (LABELS.penalty[tier] ?? 0)});
   }
   plain.sort((a, b) => a.score - b.score || a.d - b.d);
   const picked = [];
-  for (const v of plain) {if (picked.length >= shown) break; if (!blocked(v, v.x, v.y)) picked.push(v);}
+  // Best wall first; if another footprint hides that spot, the next wall that faces you is tried.
+  for (const {spots, close, ...v} of plain) {
+    if (picked.length >= shown) break;
+    const spot = spots.find(p => !blocked(v, p.px, p.py));
+    if (!spot) continue;
+    // Up close the pill drops to a little below eye level so it is not overhead.
+    picked.push({...v, x: spot.px, y: spot.py, d: spot.d, z: close ? Math.min(v.z, 1.35 + .08 * spot.d, Math.max(2, (v.height || 6) - .5)) : v.z});
+  }
   // Landmarks before food at equal footing, then nearest; never more than LABELS.special.
   const specials = far.sort((a, b) => (a.special === 'landmark' ? 0 : 1) - (b.special === 'landmark' ? 0 : 1) || a.d - b.d).slice(0, LABELS.special);
   return [...specials, ...picked];

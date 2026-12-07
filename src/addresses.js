@@ -31,7 +31,8 @@ const SHORT = {st: 'street', str: 'street', ave: 'avenue', av: 'avenue', blvd: '
 export const normStreet = name => String(name || '').toLowerCase().replace(/[.,']/g, '').split(/[\s-]+/).filter(Boolean).map(w => SHORT[w] || w).join(' ');
 const pretty = v => {const s = String(v).split(';')[0].replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1);};
 const clip = (v, n = 80) => String(v).trim().slice(0, n);
-export const addressText = a => a ? [a.num, a.street].filter(Boolean).join(' ') : '';
+// A number with no street in OSM reads "No. 200", not a bare "200".
+export const addressText = a => !a ? '' : a.num && !a.street ? `No. ${a.num}` : [a.num, a.street].filter(Boolean).join(' ');
 
 // A building's own address tags. A street with no house number is not an address.
 export function buildingAddress(tags) {
@@ -242,14 +243,16 @@ export async function reverseLookup([lng, lat], signal, fetcher = fetch) {
   const street = a.road || a.pedestrian || a.footway || a.path || '', M = 111319.49;
   const metres = Number.isFinite(+hit.lat) && Number.isFinite(+hit.lon) ? Math.hypot((+hit.lon - lng) * M * Math.cos(lat * Math.PI / 180), (+hit.lat - lat) * M) : null;
   return {num: clip(a.house_number || '', 24), street: clip(street), name: clip(hit.name || ''), kind: [hit.category, hit.type].filter(v => v && v !== 'yes').map(pretty).join(' · '),
-    place: clip([a.city || a.town || a.village || a.hamlet || a.municipality, a.state, a.postcode].filter(Boolean).join(', '), 120), element: hit.osm_type && hit.osm_id ? `${hit.osm_type}/${hit.osm_id}` : null, metres};
+    place: clip([a.city || a.town || a.village || a.hamlet || a.municipality, a.state, a.postcode].filter(Boolean).join(', '), 120), element: hit.osm_type && hit.osm_id ? `${hit.osm_type}/${hit.osm_id}` : null, metres,
+    // Nominatim's bounding box for the object ([south, north, west, east]) holding the point means it is this building, however far its centre is.
+    inside: Array.isArray(hit.boundingbox) && hit.boundingbox.length === 4 && lat >= +hit.boundingbox[0] && lat <= +hit.boundingbox[1] && lng >= +hit.boundingbox[2] && lng <= +hit.boundingbox[3] && ['building', 'amenity', 'shop', 'office', 'tourism', 'leisure', 'place'].includes(hit.category)};
 }
 // How the online answer bears on the label: {verdict, text}. verdict: confirmed, street (street agrees, no number to
 // compare), differs, found (the label had no address to check), none.
-export function compareAddress(label, found, id = null) {
+export function compareAddress(label, found, ids = null) {
   if (!found || (!found.num && !found.street)) return {verdict: 'none', text: 'Nominatim has no address at this spot.'};
-  const theirs = [found.num, found.street].filter(Boolean).join(' '), same = id && found.element === id;
-  const where = same ? ' (the same map object)' : found.metres !== null && found.metres > 12 ? ` (the nearest mapped address, about ${Math.round(found.metres)} m away, so it may belong to a neighbour)` : '';
+  const theirs = [found.num, found.street].filter(Boolean).join(' '), same = [].concat(ids || []).includes(found.element) || found.inside === true;
+  const where = same ? ' (this building)' : found.metres !== null && found.metres > 12 ? ` (the nearest mapped address, about ${Math.round(found.metres)} m away, so it may belong to a neighbour)` : '';
   const mine = label?.street ? normStreet(label.street) : '', streetOk = !!mine && mine === normStreet(found.street);
   if (!label?.address) return {verdict: 'found', text: `Nominatim reports ${theirs}${where}.`};
   if (label.num && found.num) {

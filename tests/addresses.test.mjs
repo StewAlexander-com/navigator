@@ -61,6 +61,8 @@ test('the online check compares the label with Nominatim and says how sure the m
  // A large building whose centre is 36 m from the wall is still this building when its bounding box holds the point.
  assert.match(compareAddress({address:'No. 200',num:'200',street:''},{...found,num:'200',element:'way/7',metres:36,inside:true},['node/9']).text,/^Confirmed: .*\(this building\)\.$/);assert.equal(buildingLabel({addr:{num:'200',street:'',src:'osm'}}).name,'No. 200');
  assert.equal(compareAddress({address:'103 Oak Street',num:'103',street:'Oak Street'},found).verdict,'differs');
+ // Live case: 115 Elizabeth Lane from the register; Nominatim only knows number 199, 42 m away. Not a disagreement.
+ const far=compareAddress({address:'115 Elizabeth Lane',num:'115',street:'Elizabeth Lane'},{...found,num:'199',street:'Elizabeth Lane',metres:42,element:'node/5',inside:false},['way/42']);assert.equal(far.verdict,'nearby');assert.equal(far.text,'Nominatim has no address for this building. The nearest it knows is 199 Elizabeth Lane, about 42 m away.');
  assert.equal(compareAddress({address:'101–109 Oak Street',num:'101–109',street:'Oak Street'},found).verdict,'confirmed','inside a range');
  const street=compareAddress({address:'Oak Street',num:'',street:'Oak Street'},{...found,metres:30,element:'way/7'},'way/42');assert.equal(street.verdict,'street');assert.match(street.text,/number as 105 .*about 30 m away, so it may belong to a neighbour/);
  assert.equal(compareAddress({address:'Oak Street',num:'',street:'Oak Street'},{...found,street:'Elm Street'}).verdict,'differs');

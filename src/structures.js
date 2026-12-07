@@ -5,7 +5,7 @@
 import {ShapeUtils, Vector2} from 'three';
 
 // Style codes from 32 up are extended surface types; the shader decodes code − 25 as type 7 and above.
-export const SURFACE = Object.freeze({deck: 32, concrete: 33, stone: 34, slate: 35, dome: 36, metal: 37, tile: 38, tank: 39, timber: 40});
+export const SURFACE = Object.freeze({deck: 32, concrete: 33, stone: 34, slate: 35, dome: 36, metal: 37, tile: 38, tank: 39, timber: 40, masonry: 41, terracotta: 42});
 // Deck height: `clearance` per OSM layer (1–3), reached at `grade` from each end over at most `rampShare` of the
 // length, so a 20 m creek bridge stays under a metre high and a 120 m river bridge clears 5.5 m. Decks are split into
 // pieces of at most `piece` metres so each lands in the level-of-detail chunk it crosses.
@@ -106,6 +106,33 @@ function walls(emit, ring, z0, z1, code) {
     emit(p, q, s, n, code, [0, z0], [l, z0], [l, z1]); emit(p, s, t, n, code, [0, z0], [l, z1], [0, z1]);
   }
 }
+// Walls with one round-headed opening in every face wide enough for it (v0.1.57): a pier at each end, an arch
+// between, and an inner skin, jambs and soffit `t` metres in, so the wall has thickness and the inside can be seen.
+function arcade(emit, ring, z0, z1, code, t = .4) {
+  const r = ccw(ring), sub3 = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+  // A quad wound to face `n`.
+  const quad = (p, q, s, w, n) => {
+    const e = sub3(q, p), f = sub3(s, p), front = (e[1] * f[2] - e[2] * f[1]) * n[0] + (e[2] * f[0] - e[0] * f[2]) * n[1] + (e[0] * f[1] - e[1] * f[0]) * n[2] >= 0;
+    const [A, B, C, D] = front ? [p, q, s, w] : [p, w, s, q], uv = v => [Math.hypot(v[0] - p[0], v[1] - p[1]), v[2]];
+    emit(A, B, C, n, code, uv(A), uv(B), uv(C)); emit(A, C, D, n, code, uv(A), uv(C), uv(D));
+  };
+  for (let i = 0; i < r.length; i++) {
+    const a = r[i], b = r[(i + 1) % r.length], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+    if (l < .01) continue;
+    const u = [dx / l, dy / l, 0], n = [dy / l, -dx / l, 0], inn = [-n[0], -n[1], 0], P = (x, z, inset = 0) => [a[0] + u[0] * x - n[0] * inset, a[1] + u[1] * x - n[1] * inset, z];
+    const pier = Math.max(.45, l * .2), w = l - 2 * pier, crown = z0 + (z1 - z0) * .84, spring = crown - Math.min(w / 2, (crown - z0) * .4);
+    if (w < 1 || z1 - z0 < 2.4) {quad(P(0, z0), P(l, z0), P(l, z1), P(0, z1), n); quad(P(0, z0, t), P(l, z0, t), P(l, z1, t), P(0, z1, t), inn); continue;}
+    const N = 6, xs = [], hs = []; for (let k = 0; k <= N; k++) {const s = k / N * 2 - 1; xs.push(pier + w * k / N); hs.push(spring + (crown - spring) * Math.sqrt(Math.max(0, 1 - s * s)));}
+    for (const [inset, face] of [[0, n], [t, inn]]) {
+      quad(P(0, z0, inset), P(pier, z0, inset), P(pier, z1, inset), P(0, z1, inset), face); quad(P(l - pier, z0, inset), P(l, z0, inset), P(l, z1, inset), P(l - pier, z1, inset), face);
+      for (let k = 0; k < N; k++) quad(P(xs[k], hs[k], inset), P(xs[k + 1], hs[k + 1], inset), P(xs[k + 1], z1, inset), P(xs[k], z1, inset), face);
+    }
+    quad(P(pier, z0), P(pier, z0, t), P(pier, spring, t), P(pier, spring), u); quad(P(l - pier, z0), P(l - pier, z0, t), P(l - pier, spring, t), P(l - pier, spring), [-u[0], -u[1], 0]);
+    for (let k = 0; k < N; k++) {const m = P((xs[k] + xs[k + 1]) / 2, (hs[k] + hs[k + 1]) / 2), o = P(pier + w / 2, spring), d = sub3(o, m), dl = Math.hypot(...d) || 1; quad(P(xs[k], hs[k]), P(xs[k + 1], hs[k + 1]), P(xs[k + 1], hs[k + 1], t), P(xs[k], hs[k], t), d.map(v => v / dl));}
+  }
+}
+// A flat face seen from below: a ceiling, or the underside of eaves.
+const under = (emit, ring, z, code) => cap((a, b, c, n, cd, ua, ub, uc) => emit(a, c, b, [0, 0, -1], cd, ua, uc, ub), ring, z, code);
 function cap(emit, ring, z, code) {
   const r = ccw(ring), tris = ShapeUtils.triangulateShape(r.map(p => new Vector2(...p)), []);
   for (const t of tris) emit(...t.map(i => [...r[i], z]), [0, 0, 1], code, [0, z], [0, z], [0, z]);
@@ -242,7 +269,19 @@ export function emitShaped(b, emit, segments = 16) {
     // A kiosk, gazebo or small shrine: low walls under a tent roof with deep eaves. Magellan's Cross in Cebu is one.
     const eave = tagged ? Math.max(2.4, h * .55) : clamp(W * .42, 2.8, 5.5), rise = tagged ? Math.max(1, h - eave) : clamp(W * .4, 1.5, 6), o = clamp(W * .1, .4, 1.4), c = centroid(ring);
     const eaves = ring.map(p => {const dx = p[0] - c[0], dy = p[1] - c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * o, p[1] + dy / l * o];});
-    walls(emit, ring, 0, eave, b.style.stone === false ? S.timber : S.stone); cap(emit, eaves, eave, S.tile); pyramid(emit, eaves, eave, rise, S.tile); top(eave + rise);
+    // Masonry ones (v0.1.57) are plain coursed stone with an open arch in each face and a clay-tile roof; before, they
+    // borrowed the church's stone, which draws lancet windows, and a dark roof. Near, the arches are real openings:
+    // you see the floor, the ceiling, and whatever stands inside. Far, and for timber, the walls stay plain.
+    const stone = b.style.stone !== false, wall = stone ? S.masonry : S.timber, roof = stone ? S.terracotta : S.tile;
+    if (stone && segments > 8) {
+      arcade(emit, ring, 0, eave, wall); cap(emit, ring, .12, wall); under(emit, eaves, eave, S.timber);
+      // A cross, where the place is named for one (Magellan's Cross): a timber cross on a stone base at the centre.
+      if (/\b(cross|cruz|croix|kreuz|krus)\b/i.test(b.name || '') && W >= 5) {
+        const tall = Math.min(eave - .5, 3.4), piece = (q, z0, z1, code) => {walls(emit, q, z0, z1, code); cap(emit, q, z1, code); under(emit, q, z0, code);};
+        piece(rect(box.c, box.u, 1.2, 1.2), .12, .8, S.masonry); piece(rect(box.c, box.u, .26, .26), .8, tall, S.timber); piece(rect(box.c, box.u, 1.5, .26), tall * .68, tall * .68 + .26, S.timber);
+      }
+    } else {walls(emit, ring, 0, eave, wall); cap(emit, eaves, eave, roof);}
+    pyramid(emit, eaves, eave, rise, roof); top(eave + rise);
     return true;
   }
   if (shape === 'obelisk' || shape === 'statue') {

@@ -101,6 +101,13 @@ test('v0.1.55 landmark shapes: each is massed without office walls, and sets its
   assert.ok(b.height>=lo&&b.height<=hi,`${shape}: ${b.height.toFixed(1)} m`);
  }
  const cross=shaped('pavilion',{ring:oct}),m=mesh(e=>emitShaped(cross,e));
- assert.ok(m.some(t=>t.code===SURFACE.tile)&&m.some(t=>t.code===SURFACE.stone),'stone walls under a tiled roof');
+ assert.ok(m.some(t=>t.code===SURFACE.terracotta)&&m.some(t=>t.code===SURFACE.masonry)&&!m.some(t=>t.code===SURFACE.stone),'plain masonry under clay tile; not the church stone, which draws lancet windows');
+ // v0.1.57: each face has an open arch. No wall triangle covers the middle of a face at head height, and the wall has an inner skin.
+ const mid=[(oct[0][0]+oct[1][0])/2,(oct[0][1]+oct[1][1])/2],inTri=(t,x,y,z)=>{const [a,b,c]=[t.a,t.b,t.c],v0=[c[0]-a[0],c[1]-a[1],c[2]-a[2]],v1=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v2=[x-a[0],y-a[1],z-a[2]],d=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2],d00=d(v0,v0),d01=d(v0,v1),d02=d(v0,v2),d11=d(v1,v1),d12=d(v1,v2),k=1/(d00*d11-d01*d01),u=(d11*d02-d01*d12)*k,w=(d00*d12-d01*d02)*k;return u>=0&&w>=0&&u+w<=1&&Math.abs(d(v2,[v0[1]*v1[2]-v0[2]*v1[1],v0[2]*v1[0]-v0[0]*v1[2],v0[0]*v1[1]-v0[1]*v1[0]]))<1e-6;};
+ assert.ok(!m.some(t=>inTri(t,mid[0],mid[1],1.5)),'the doorway is open');assert.ok(m.some(t=>inTri(t,oct[0][0]*.98+oct[1][0]*.02,oct[0][1]*.98+oct[1][1]*.02,1.5)),'the pier beside it is solid');
+ assert.ok(m.some(t=>t.n[2]===-1),'a ceiling, seen from inside');
+ const named={...shaped('pavilion',{ring:oct}),name:"Magellan's Cross Pavilion"},withCross=mesh(e=>emitShaped(named,e));
+ assert.ok(withCross.length>m.length&&withCross.filter(t=>t.code===SURFACE.timber).length>m.filter(t=>t.code===SURFACE.timber).length,'a place named for a cross has one inside');
+ const far=mesh(e=>emitShaped(shaped('pavilion',{ring:oct}),e,8));assert.ok(far.length<60,`far: plain walls (${far.length} triangles)`);
  const tall=shaped('obelisk',{ring:plinth,height:20,tagged:true});mesh(e=>emitShaped(tall,e));assert.equal(tall.height,20,'a tagged height is kept');
 });

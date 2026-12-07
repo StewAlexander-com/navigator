@@ -31,7 +31,7 @@ test('visibility (v0.1.47): a label is shown when its wall is in the view and wi
  assert.equal(visibleLabels(namedAnchors(crowd,-90,0),occluders(crowd,-90,0),{x:-90,y:0,heading:90,half:.7},undefined,trace).length,LABELS.shown);assert.ok(trace.some(t=>/^more than 10 labels/.test(t.reason)));
 });
 test('v0.1.47 line of sight uses heights: a low building in front does not hide a tall one, the label rises to clear it',()=>{
- const hall=box('way/1',10,-10,20,20,{name:'Hall',frontEdge:3}),pose={x:-20,y:0,heading:90};
+ const hall=box('way/1',10,-10,20,20,{name:'Hall',frontEdge:3}),pose={x:-20,y:0,heading:90,rise:1};
  const see=(list,target)=>{const trace=[],v=visibleLabels(namedAnchors(list,0,0),occluders(list,0,0),pose,undefined,trace).find(x=>x.name===target);return {v,reason:trace.find(t=>t.name===target)?.reason};};
  // A 2.6 m kiosk in front: the sight line to the 5 m label passes over it.
  assert.equal(see([hall,box('way/9',7,-3,1,6,{height:2.6})],'Hall').v.z,5);
@@ -39,6 +39,8 @@ test('v0.1.47 line of sight uses heights: a low building in front does not hide 
  assert.equal(see([hall,box('way/9',-5,-30,1,60)],'Hall').reason,'hidden behind another building');
  // An 80 m tower behind the 20 m hall: named, with the label lifted above the hall's roofline as seen from here.
  const tower=see([hall,box('way/5',60,-10,20,20,{name:'Tower',height:80,frontEdge:3})],'Tower').v;assert.ok(tower&&tower.z>45&&tower.z<=80-LABELS.top,`z ${tower?.z}`);
+ // The same tower is hidden when the view does not reach that high (rise 0.3: 1.65 + 79 m × 0.3 = 25 m).
+ assert.equal(visibleLabels(namedAnchors([hall,box('way/5',60,-10,20,20,{name:'Tower',height:80,frontEdge:3})],0,0),occluders([hall,box('way/5',60,-10,20,20,{height:80})],0,0),{...pose,rise:.3}).some(v=>v.name==='Tower'),false);
  // A 45 m tower behind it cannot clear the roof from this close.
  assert.equal(see([hall,box('way/5',60,-10,20,20,{name:'Tower',height:45,frontEdge:3})],'Tower').reason,'hidden behind another building');
 });

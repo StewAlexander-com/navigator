@@ -17,7 +17,7 @@ export const LABELS = Object.freeze({radius: 220, occluderRadius: 220, shown: 10
   // `far`: beyond this many metres a tier is not labelled however large it looks (a bare street name on a house
   // 200 m off says nothing). `tries`/`examine` bound the line-of-sight work per building and per pick.
   far: Object.freeze({name: 220, address: 150, inferred: 120, type: 100, street: 60}), tries: 6, examine: 40,
-  half: .5, samples: Object.freeze([.5, .3, .7, .14, .86]), walls: 10, minWall: 4, clear: .5, top: 1.2, eye: 1.65,
+  half: .5, rise: .5, samples: Object.freeze([.5, .3, .7, .14, .86]), walls: 10, minWall: 4, clear: .5, top: 1.2, eye: 1.65,
   minAngle: Object.freeze({name: 1.5, address: 2, inferred: 2.5, type: 3, street: 3}), penalty: Object.freeze({name: 0, address: 4, inferred: 7, type: 11, street: 13})});
 const orient = r => r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1];}, 0) > 0 ? 1 : -1;
 // The wall that faces the street: of edges at least 4 m long, the one whose midpoint is nearest a non-footway road
@@ -117,7 +117,7 @@ const crossAt = (ax, ay, bx, by, p, q) => {
   const t = ((p[0]-ax)*sy - (p[1]-ay)*sx) / den, u = ((p[0]-ax)*ry - (p[1]-ay)*rx) / den;
   return t > 1e-6 && t < 1 - 1e-6 && u >= 0 && u <= 1 ? t : null;
 };
-export function visibleLabels(anchors, blockers, {x, y, heading, half = LABELS.half, eye = LABELS.eye}, shown = LABELS.shown, trace = null) {
+export function visibleLabels(anchors, blockers, {x, y, heading, half = LABELS.half, rise = LABELS.rise, eye = LABELS.eye}, shown = LABELS.shown, trace = null) {
   const h = heading * Math.PI / 180, fx = Math.sin(h), fy = Math.cos(h), T = Math.tan(Math.max(.08, Math.min(1.2, half))), plain = [], far = [];
   const why = (a, reason) => trace?.push({id: a.id, name: a.name, tier: a.special || a.tier || 'name', reason});
   // Height a label at (px, py) must reach for the sight line to clear every other footprint in between (0: none).
@@ -145,7 +145,8 @@ export function visibleLabels(anchors, blockers, {x, y, heading, half = LABELS.h
     }
     const tier = a.special ? 'name' : a.tier || 'name', min = (LABELS.minAngle[tier] ?? LABELS.minAngle.name) * Math.PI / 180;
     const own = blockers.find(o => o.id === a.id), dist = own ? ringDistance(own.ring, x, y) : Math.hypot(a.x - x, a.y - y), near = dist <= LABELS.nearMax;
-    if (dist > (LABELS.far[tier] ?? LABELS.far.name)) {why(a, 'too far for this kind of label'); continue;}
+    // A café named as an ordinary label (its entrance is not in view) is kept to an address's range.
+    if (dist > (a.special === 'food' ? LABELS.far.address : LABELS.far[tier] ?? LABELS.far.name)) {why(a, 'too far for this kind of label'); continue;}
     const spots = []; let reason = 'faces away';
     for (const [ax, ay, bx, by, nx, ny] of a.walls || [[...a.wall, a.nx, a.ny]]) {
       if ((x - ax) * nx + (y - ay) * ny < .3) continue;
@@ -175,9 +176,10 @@ export function visibleLabels(anchors, blockers, {x, y, heading, half = LABELS.h
   for (const {spots, close, ...v} of plain) {
     if (picked.length >= shown || examined >= LABELS.examine) {why(v, 'more than ' + shown + ' labels in view'); continue;}
     examined++;
-    // Widest wall first; where a roof in between is in the way the label rises, up to 1.2 m below this roofline.
+    // Widest wall first; where a roof in between is in the way the label rises, up to 1.2 m below this roofline
+    // and no higher than the view shows at that distance (`rise`, the tangent of the highest on-screen sight line).
     let spot = null, z = 0;
-    for (const p of spots.slice(0, LABELS.tries)) {const need = needed(v, p.px, p.py), base = close ? Math.min(v.z, 1.35 + .08 * p.d, Math.max(2, (v.height || 6) - .5)) : v.z; if (need <= base) {spot = p; z = base; break;} if (need <= (v.height || 0) - LABELS.top) {spot = p; z = need; break;}}
+    for (const p of spots.slice(0, LABELS.tries)) {const need = needed(v, p.px, p.py), base = close ? Math.min(v.z, 1.35 + .08 * p.d, Math.max(2, (v.height || 6) - .5)) : v.z; if (need <= base) {spot = p; z = base; break;} if (need <= Math.min((v.height || 0) - LABELS.top, eye + p.d * rise)) {spot = p; z = need; break;}}
     if (!spot) {why(v, 'hidden behind another building'); continue;}
     picked.push({...v, x: spot.px, y: spot.py, d: spot.d, z});
   }

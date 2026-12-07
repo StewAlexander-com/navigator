@@ -86,6 +86,7 @@ const ccw = r => signedArea(r) < 0 ? r.slice().reverse() : r;
 const centroid = r => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 const inRing = (r, x, y) => {let inside = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {const a = r[j], b = r[i]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;} return inside;};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const MONUMENTS = new Set(['obelisk', 'statue', 'pavilion', 'tower']);
 function face(emit, a, b, c, code, centre) {
   const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
   let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -185,7 +186,8 @@ export function emitShaped(b, emit, segments = 16) {
   const shape = b.style?.shape;
   if (!shape || b.part || b.hasParts || b.rings.length !== 1 || b.rings[0].length < 3) return false;
   const ring = ccw(b.rings[0]), area = Math.abs(signedArea(ring));
-  if (area < 25) return false;
+  // Monuments are small: a statue's plinth is a few square metres. Everything else needs a real footprint.
+  if (area < (MONUMENTS.has(shape) ? 2 : 25)) return false;
   const box = orientedBox(ring), fill = area / Math.max(1e-6, box.L * box.W), {L, W} = box, h = b.height, tagged = !!b.style.tagged;
   const S = SURFACE, own = b.style.kind || 0;
   if (shape === 'church') {
@@ -230,6 +232,57 @@ export function emitShaped(b, emit, segments = 16) {
     const rise = shape === 'barn' ? W * .45 : Math.min(W * .08, 4), eave = Math.max(3, h - (tagged ? rise : 0));
     const wall = shape === 'barn' ? S.timber : own;
     walls(emit, ring, 0, eave, wall); ridgeRoof(emit, rect(box.c, box.u, L, W), eave, rise, 0, S.metal, wall);
+    return true;
+  }
+  // Landmarks (v0.1.55). What a place is comes from its OSM tags, its Wikidata class or a word in its name
+  // (building-style.js, landmarks.js); the massing here is a type, not a likeness. Where no height is tagged the
+  // shape sets its own from the footprint and records it on the building, so labels and sight lines use it too.
+  const top = z => {if (!tagged) b.height = z; return z;};
+  if (shape === 'pavilion') {
+    // A kiosk, gazebo or small shrine: low walls under a tent roof with deep eaves. Magellan's Cross in Cebu is one.
+    const eave = tagged ? Math.max(2.4, h * .55) : clamp(W * .42, 2.8, 5.5), rise = tagged ? Math.max(1, h - eave) : clamp(W * .4, 1.5, 6), o = clamp(W * .1, .4, 1.4), c = centroid(ring);
+    const eaves = ring.map(p => {const dx = p[0] - c[0], dy = p[1] - c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * o, p[1] + dy / l * o];});
+    walls(emit, ring, 0, eave, b.style.stone === false ? S.timber : S.stone); cap(emit, eaves, eave, S.tile); pyramid(emit, eaves, eave, rise, S.tile); top(eave + rise);
+    return true;
+  }
+  if (shape === 'obelisk' || shape === 'statue') {
+    // A stepped plinth and a shaft: a tall tapering one for an obelisk or column, a short one for a statue.
+    const s0 = Math.min(L, W), total = tagged ? h : shape === 'obelisk' ? clamp(s0 * 3.2, 6, 30) : clamp(s0 * 1.6, 3, 9), base = shape === 'obelisk' ? Math.min(1.6, total * .12) : total * .4;
+    walls(emit, ring, 0, base, S.stone); cap(emit, ring, base, S.stone);
+    const steps = shape === 'obelisk' ? [[.5, .55], [.42, .9]] : [[.34, .78], [.26, .96]]; let z = base;
+    for (const [k, share] of steps) {const q = rect(box.c, box.u, s0 * k, s0 * k), z1 = base + (total - base) * share; walls(emit, q, z, z1, shape === 'statue' ? S.metal : S.stone); z = z1;}
+    pyramid(emit, rect(box.c, box.u, s0 * steps[1][0], s0 * steps[1][0]), z, total - z, shape === 'statue' ? S.metal : S.stone); top(total);
+    return true;
+  }
+  if (shape === 'tower') {
+    // A shaft on the whole footprint with a pointed cap: bell and clock towers, lighthouses, water towers, minarets.
+    const s0 = Math.min(L, W), shaft = tagged ? h * .86 : clamp(s0 * 3.2, 12, 55), cone = tagged ? h * .14 : clamp(s0 * .7, 2, 9);
+    walls(emit, ring, 0, shaft, S.stone); pyramid(emit, ring, shaft, cone, S.slate); top(shaft + cone);
+    return true;
+  }
+  if (shape === 'dome') {
+    // A drum under a dome: planetariums, observatories, mausoleums, stupas.
+    const r = Math.sqrt(area / Math.PI) * .82, c = inRing(ring, ...box.c) ? box.c : centroid(ring), drum = tagged ? Math.max(2.5, h - r) : clamp(r * .7, 3, 12);
+    walls(emit, ring, 0, drum, S.stone); cap(emit, ring, drum, S.stone); dome(emit, c, drum, r, segments, S.dome); top(drum + r);
+    return true;
+  }
+  if (shape === 'fort') {
+    // Castles, forts, city gates and triumphal arches: plain stone to a parapet, with a turret at each corner of the
+    // footprint's box when it is large enough to have corners worth marking.
+    const wall = tagged ? h : clamp(Math.min(L, W) * .5, 6, 16);
+    walls(emit, ring, 0, wall, S.stone); cap(emit, ring, wall, S.stone);
+    if (Math.min(L, W) >= 14 && fill >= .6) for (const [su, sv] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const t = clamp(Math.min(L, W) * .16, 2.5, 6), m = [box.c[0] + box.u[0] * su * (L - t) / 2 + box.v[0] * sv * (W - t) / 2, box.c[1] + box.u[1] * su * (L - t) / 2 + box.v[1] * sv * (W - t) / 2];
+      walls(emit, rect(m, box.u, t, t), wall, wall * 1.3, S.stone); cap(emit, rect(m, box.u, t, t), wall * 1.3, S.stone);
+    }
+    top(wall * (Math.min(L, W) >= 14 && fill >= .6 ? 1.3 : 1));
+    return true;
+  }
+  if (shape === 'pagoda') {
+    // Three diminishing storeys, each under its own deep tile eave.
+    const s0 = Math.min(L, W), storey = tagged ? h / 3.6 : clamp(s0 * .45, 3, 7); let z = 0;
+    for (const k of [1, .74, .5]) {const q = rect(box.c, box.u, s0 * k, s0 * k), e = rect(box.c, box.u, s0 * k * 1.3, s0 * k * 1.3); walls(emit, q, z, z + storey * .8, S.timber); cap(emit, e, z + storey * .8, S.tile); pyramid(emit, e, z + storey * .8, storey * .2, S.tile); z += storey;}
+    pyramid(emit, rect(box.c, box.u, s0 * .3, s0 * .3), z, storey * .6, S.tile); top(z + storey * .6);
     return true;
   }
   if (shape === 'silo' || shape === 'tank') {

@@ -154,7 +154,7 @@ export function parseWorld(raw, origin = ORIGIN) {
     const residential=landuse==='residential'||(!landuse&&prior&&residentialRoads.has(nearRoad));
     const h0=height(f.properties,{residential,area,countryside:countryside||context.setting==='town'}),heightDefault=!hasHeightTag(f.properties),h=heightDefault?variedHeight(h0,f.id):h0;
     const addr=buildingAddress(f.properties),what=describeTags(f.properties);
-    buildings.push({rings,bounds,height:h,variant:variantOf(f.id),...(addr?{addr}:{}),...(what?{what}:{}),roof:roofOf(f.properties,h),...(flatHomes&&!f.properties['roof:shape']?{flat:true}:{}),id:f.id,name:String(f.properties.name||'').slice(0,80),info:hasInfoTags(f.properties),kind:placeKind(f.properties),style:buildingStyle(f.properties,{height:h0,area,landuse,heightDefault,nearRoad,prior,countryside})});
+    buildings.push({rings,bounds,height:h,variant:variantOf(f.id),...(addr?{addr}:{}),...(what?{what}:{}),roof:roofOf(f.properties,h),...(flatHomes&&!f.properties['roof:shape']?{flat:true}:{}),.../^Q\d{1,12}$/.test(f.properties.wikidata||'')?{wikidata:f.properties.wikidata,area:Math.round(area),heightDefault}:{},id:f.id,name:String(f.properties.name||'').slice(0,80),info:hasInfoTags(f.properties),kind:placeKind(f.properties),style:buildingStyle(f.properties,{height:h0,area,landuse,heightDefault,nearRoad,prior,countryside})});
   }
   for(const b of buildings)b.frontEdge=storefrontEdge(b,roads);
   // Addresses (v0.1.44): address nodes in this response, then strict neighbour inference (addresses.js).

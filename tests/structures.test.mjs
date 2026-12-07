@@ -91,3 +91,16 @@ test('a parsed square draws bridges and shaped buildings near and far',()=>{
  assert.equal(near.count,1,'bridges do not use the building count');
  const far=buildImpostors(world),farCodes=new Set([...far.style].filter((_,i)=>i%2===0));assert.ok(farCodes.has(SURFACE.deck)&&farCodes.has(SURFACE.slate));
 });
+test('v0.1.55 landmark shapes: each is massed without office walls, and sets its own height from the footprint',()=>{
+ const oct=Array.from({length:8},(_,i)=>[5*Math.cos(i*Math.PI/4),5*Math.sin(i*Math.PI/4)]),plinth=[[0,0],[3,0],[3,3],[0,3]],keep=[[0,0],[40,0],[40,30],[0,30]];
+ const cases={pavilion:[oct,[3,12]],obelisk:[plinth,[6,30]],statue:[plinth,[3,9]],tower:[oct,[12,64]],dome:[oct,[5,25]],fort:[keep,[6,21]],pagoda:[oct,[9,30]]};
+ for(const [shape,[ring,[lo,hi]]] of Object.entries(cases)){
+  const b=shaped(shape,{ring}),m=mesh(e=>assert.ok(emitShaped(b,e),shape));
+  assert.ok(m.length>=8,`${shape}: ${m.length} triangles`);
+  assert.ok(m.every(t=>t.code>=SURFACE.deck),`${shape}: only structure surfaces, no office façade`);
+  assert.ok(b.height>=lo&&b.height<=hi,`${shape}: ${b.height.toFixed(1)} m`);
+ }
+ const cross=shaped('pavilion',{ring:oct}),m=mesh(e=>emitShaped(cross,e));
+ assert.ok(m.some(t=>t.code===SURFACE.tile)&&m.some(t=>t.code===SURFACE.stone),'stone walls under a tiled roof');
+ const tall=shaped('obelisk',{ring:plinth,height:20,tagged:true});mesh(e=>emitShaped(tall,e));assert.equal(tall.height,20,'a tagged height is kept');
+});

@@ -1,4 +1,5 @@
 // Compact visual cues, not a claim about surveyed façades or current occupancy.
+import {landmarkShape} from './landmarks.js';
 export const BUILDING_STYLES=['neutral','home','apartments','storefront','office','utility','civic'];
 const homes=new Set(['house','detached','semidetached_house','terrace','bungalow','cabin','farm','hut','stilt_house','static_caravan','houseboat']);
 const homesMany=new Set(['apartments','residential','dormitory','hotel']);
@@ -48,8 +49,10 @@ export function buildingStyle(tags,{landuse=null,height=12,area=0,heightDefault=
  const levels=Number(tags['building:levels']);
  // Homes without a level count get 2.9 m floors; every other untagged style keeps 3.2 m.
  const floorHeight=Number.isFinite(levels)&&levels>0?Math.max(2.4,Math.min(6,height/levels)):kind===1?2.9:3.2;
- const shape=buildingShape(tags);
- return {kind,evidence,storefront:kind===3||(shop&&[0,1,2,4].includes(kind)),floorHeight,...(shape?{shape,tagged:!heightDefault}:{})};
+ // A landmark type (pavilion, obelisk, tower…) where the tags or the name give one: such a building is drawn as
+ // that type, never as a block with office windows.
+ const shape=buildingShape(tags)||landmarkShape(tags,area);
+ return {kind,evidence,storefront:kind===3||(shop&&[0,1,2,4].includes(kind)),floorHeight,...(shape?{shape,tagged:!heightDefault,...(tags.material==='wood'?{stone:false}:{})}:{})};
 }
 // Landmark massing (structures.js) from the building type, or from a place of worship's religion on a generic
 // footprint. Hindu and Jain temples are towers of a different form, so they keep the ordinary extrusion.

@@ -1,0 +1,22 @@
+# Runs the same tests and build as the deploy workflow on every pull request, so a change is checked with the real
+# dependencies before it is merged instead of after it is live. Nothing is deployed from here.
+name: Checks
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

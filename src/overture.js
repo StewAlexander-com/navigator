@@ -47,7 +47,8 @@ export function findEntry(entries, id) {
   return hi >= 0 ? entries[hi] : null;
 }
 // Point features of a Mapbox vector tile: [{x, y (0–1 across the tile), props}]. Only what address tiles need.
-export function tilePoints(b) {
+// With `any`, features of every geometry type, each at its first vertex (building tiles are read for properties).
+export function tilePoints(b, any = false) {
   const out = [], text = new TextDecoder();
   const each = (s, e, fn) => {
     const p = {i: s};
@@ -89,7 +90,7 @@ export function tilePoints(b) {
       }
     });
     for (const f of features) {
-      if (f.type !== 1 || f.geometry.length < 3) continue;
+      if ((!any && f.type !== 1) || f.geometry.length < 3) continue;
       const props = {};
       for (let i = 0; i + 1 < f.tags.length; i += 2) props[keys[f.tags[i]]] = values[f.tags[i + 1]];
       out.push({x: zigzag(f.geometry[1]) / extent, y: zigzag(f.geometry[2]) / extent, props});
@@ -109,8 +110,8 @@ export async function latestRelease(fetcher = fetch) {
 }
 const dataset = props => {try {const s = JSON.parse(props.sources)[0]; return String(s.dataset || s.resource || s.provider || '').slice(0, 60);} catch {return '';}};
 // One archive: caches its header, root and leaf directories for the life of the worker.
-export function addressArchive(release, fetcher = fetch) {
-  const url = `${OVERTURE.bucket}tiles/${release}/${OVERTURE.file}`, leaves = new Map(); let head = null;
+export function addressArchive(release, fetcher = fetch, file = OVERTURE.file) {
+  const url = `${OVERTURE.bucket}tiles/${release}/${file}`, leaves = new Map(); let head = null;
   const range = async (offset, length) => {
     const response = await fetcher(url, {headers: {Range: `bytes=${offset}-${offset + length - 1}`}, signal: AbortSignal.timeout(OVERTURE.timeoutMs), credentials: 'omit', referrerPolicy: 'no-referrer'});
     if (response.status !== 206 && response.status !== 200) throw new Error(`Overture returned ${response.status}.`);
@@ -157,5 +158,27 @@ export function addressArchive(release, fetcher = fetch) {
     }
     return {points: out, tiles, bytes, skipped};
   }
-  return {points, locate};
+  // Building facts inside [south, west, north, east], from the buildings archive (v0.1.58): {facts: Map of OSM id
+  // ("way/123") → {height, floors}, tiles, bytes, skipped}. Only buildings whose outline came from OpenStreetMap
+  // are kept, since those are the ones the app draws, and they match by id.
+  async function buildings([south, west, north, east]) {
+    const z = Math.min(OVERTURE.zoom, (await open()).maxZoom), [x0, y0] = tileOf(west, north, z), [x1, y1] = tileOf(east, south, z), facts = new Map();
+    let tiles = 0, bytes = 0, skipped = 0;
+    for (let X = Math.floor(x0); X <= Math.floor(x1); X++) for (let Y = Math.floor(y0); Y <= Math.floor(y1); Y++) {
+      if (tiles + skipped >= OVERTURE.tiles) {skipped++; continue;}
+      const where = await locate(z, X, Y);
+      if (!where) continue;
+      if (where.length > OVERTURE.tileBytes || bytes + where.length > OVERTURE.totalBytes) {skipped++; continue;}
+      const raw = await gunzip(await range(where.offset, where.length)); tiles++; bytes += where.length;
+      for (const f of tilePoints(raw, true)) {
+        const height = Number(f.props.height), floors = Number(f.props.num_floors);
+        if (!Number.isFinite(height) && !Number.isFinite(floors)) continue;
+        const m = String(f.props.sources || '').match(/"record_id":"([wr])(\d+)/);
+        if (m) facts.set(`${m[1] === 'w' ? 'way' : 'relation'}/${m[2]}`, {...(Number.isFinite(height) ? {height} : {}), ...(Number.isFinite(floors) ? {floors} : {})});
+      }
+    }
+    return {facts, tiles, bytes, skipped};
+  }
+  return {points, locate, buildings};
 }
+export const buildingArchive = (release, fetcher = fetch) => addressArchive(release, fetcher, 'buildings.pmtiles');

@@ -95,6 +95,17 @@ Root causes and fixes:
 - Stale first load: the service worker answers page loads network-first (cached page offline or after 2.5 s).
 - Test method: browser checks hold keys (`ArrowLeft`, `ArrowRight`, `KeyW`) instead of clicking.
 
+## Pass 8 (after v0.1.48): five whys on "no room on screen" in front of a wall
+
+1. Why no label 17 m from a wall that fills the window? Its one candidate was marked "no room on screen".
+2. Why no room? The label point projects onto a HUD button; the nearest free spot was 35 px lower.
+3. Why not use it? A pill could move down at most 28 px.
+4. Why 28 px? It dates from one pill beside its wall; v0.1.47 and v0.1.48 widened the limit upward only.
+5. Why was that not caught before deploy? Placement lived in the per-frame DOM code, where no test could reach it.
+
+Root cause: the limit was a pixel count, not the wall's extent, and the code was untestable where it lived.
+Fix: `fitPill` (`src/layout.js`), a pure function over the wall's on-screen stretch, with the live case as a test.
+
 ## What the analysis did not change
 
 - Residential streets seen along their length still show few labels on a phone: at a 16° half-width the houses beside

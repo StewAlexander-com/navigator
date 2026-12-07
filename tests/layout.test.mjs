@@ -32,3 +32,19 @@ test('overlap count sees every intersecting pair',()=>{
  assert.equal(overlapCount([box(0,0,10,10),box(5,5,10,10),box(8,8,10,10)]),3);
  assert.equal(overlapCount([]),0);
 });
+test('v0.1.49 a building pill stays whole on screen and on its wall, moving up or down the wall to the nearest free spot',async()=>{
+ const {fitPill}=await import('../src/layout.js');const view={width:752,height:949},pill={w:200,h:39};
+ // The live case: 17 m from a 20 m building the label projects at y = 242, onto a HUD button (215–257) under the
+ // compass (105–205). The wall runs from above the window down to y = 640. The pill moves down the wall, not away.
+ const hud=[{x:326,y:105,w:100,h:100},{x:306,y:215,w:139,h:42},{x:291,y:562,w:169,h:48}];
+ const fit=fitPill({x:400,y:242,top:-900,base:640,...pill},hud,view);assert.equal(fit.on,true);assert.ok(fit.y-pill.h/2>=257&&fit.y<330,`just below the button: ${fit.y}`);assert.equal(fit.x,400);
+ // The same label on a low wall (base 20 px below it) has nowhere on its wall to go.
+ assert.deepEqual(fitPill({x:400,y:242,top:230,base:262,...pill},hud,view),{on:false,state:'no room on screen'});
+ // Free space: it stays exactly where the label projects.
+ assert.equal(fitPill({x:400,y:420,top:100,base:640,...pill},hud,view).y,420);
+ // Near the window edge the centre slides in to keep the whole box visible; too far out and it is off screen.
+ const edge=fitPill({x:720,y:420,...pill},[],view);assert.equal(edge.on,true);assert.equal(edge.rect.x+edge.rect.w,752-8);
+ assert.equal(fitPill({x:900,y:420,...pill},[],view).state,'off screen');assert.equal(fitPill({x:400,y:5,...pill},[],view).state,'off screen');assert.equal(fitPill({x:NaN,y:5,...pill},[],view).state,'off screen');
+ // A better label already placed is an obstacle like any other.
+ const second=fitPill({x:400,y:420,top:100,base:640,...pill},[...hud,{x:300,y:400,w:200,h:39}],view);assert.ok(second.on&&Math.abs(second.y-420)>=39,`${second.y}`);
+});

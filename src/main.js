@@ -10,7 +10,7 @@ import {nearestStreet,streetSegments,labelPoint} from './street-label.js';
 import {distance as roadDistance, ROAD_CACHE} from './road-packages.js';
 import {progressFraction, progressText, updateRate} from './progress.js';
 import {indoorVerdict, INDOOR} from './indoor.js';
-import {place, placedRect, overlapCount, intersects} from './layout.js';
+import {place, placedRect, overlapCount, intersects, fitPill} from './layout.js';
 import {standingHeight} from './structures.js';
 import {parseCoordinates,searchPlaces,searchLandmarks,formatPoint,roadStart} from './places.js';
 import {visibleLabels,infoRows,fetchInfo,LABELS} from './building-labels.js';
@@ -116,18 +116,18 @@ function syncBuildingPills(force=false){
  map.triggerRepaint();
 }
 // Per frame: project each shown pill. Pills are placed best first (food/landmarks, then by rank) and shrink with
-// distance (to 70 % at 70 m). A pill is kept whole on screen: its centre slides sideways to keep its box inside the
-// window, and it may move up the wall as far as the building's own roofline to clear the HUD, the street pill or a
-// better label; one that would have to leave its wall is hidden. `slot.state` records why, for diagnostics.
+// distance (to 70 % at 70 m). fitPill (layout.js) keeps the pill whole on screen and on its own wall: anywhere
+// between the roofline and a metre above the ground, at the free spot nearest the label point, clear of the HUD,
+// the street pill and better labels; one that would have to leave its wall is hidden. `slot.state` records why.
 function placeBuildingPills(project){
  const pins=[],taken=[...overlays.obstacles,...(overlays.street?[overlays.street.rect]:[])],view={width:innerWidth,height:innerHeight};
  const order=[...labels.slots.values()].sort((a,b)=>!!(b.v.special&&!b.v.fallback)-!!(a.v.special&&!a.v.fallback)||(a.v.score??a.v.d)-(b.v.score??b.v.d));
  for(const slot of order){const {el,v}=slot;let on=slot.shown;slot.state=on?'shown':'waiting';
   const a=on?project(v.x,v.y,v.z):null;
-  if(on){const strict=v.special&&!v.fallback,k=strict?1:Math.max(.7,Math.min(1,1.06-v.d/190)),w=(el.offsetWidth||140)*k,h=(el.offsetHeight||34)*k,cx=Math.max(w/2+8,Math.min(innerWidth-w/2-8,a.x));
-   if(!a.visible||a.y<20||a.y>innerHeight-20||Math.abs(cx-a.x)>w*.6){on=false;slot.state='off screen';}
-   else{const rect={x:cx-w/2,y:a.y-h/2,w,h},p=place(rect,taken,view),top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),up=Math.max(strict?48:28,Number.isFinite(top.y)?a.y-Math.max(20,top.y):0),shift=p.y-rect.y;
-    if(p.scale<1||shift>(strict?48:28)||-shift>up){on=false;slot.state='no room on screen';}else{el.style.left=cx+'px';el.style.top=(p.y+h/2)+'px';el.style.scale=k<1?k.toFixed(2):'';taken.push(placedRect(rect,p));}}}
+  if(on){const strict=v.special&&!v.fallback,k=strict?1:Math.max(.7,Math.min(1,1.06-v.d/190)),w=(el.offsetWidth||140)*k,h=(el.offsetHeight||34)*k;
+   // The wall's stretch on screen at this point: from 1.2 m below the roofline down to 1 m above the ground.
+   const top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),base=project(v.x,v.y,Math.min(v.z,(player.z||0)+1)),fit=a.visible?fitPill({x:a.x,y:a.y,top:top.y,base:base.y,w,h,slack:strict?48:28},taken,view):{on:false,state:'off screen'};
+   if(fit.on){el.style.left=fit.x+'px';el.style.top=fit.y+'px';el.style.scale=k<1?k.toFixed(2):'';taken.push(fit.rect);}else{on=false;slot.state=fit.state;}}
   el.classList.toggle('on',on);if(on&&v.special&&!v.fallback)pins.push(v);}
  placePins(pins,project);
 }

@@ -34,3 +34,23 @@ export function place(rect, obstacles, viewport, {gap = LAYOUT.gap, edge = LAYOU
 export const placedRect = (rect, {y, scale}) => ({x: rect.x + (rect.w - rect.w * scale) / 2, y: y + (rect.h - rect.h * scale) / 2, w: rect.w * scale, h: rect.h * scale});
 // Number of overlapping pairs among visible rectangles (used as the diagnostic "everything is readable" check).
 export function overlapCount(rects) {let n = 0; for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (intersects(rects[i], rects[j])) n++; return n;}
+
+// Where a building pill goes (v0.1.49). The pill belongs to a wall, which on screen runs from `top` (its roofline,
+// less a margin) down to `base` (about a metre above the ground) at the label point's column; `y` is where the label
+// itself projects. The pill may sit anywhere on that stretch, or within `slack` px of `y` if the wall is shorter than
+// that, and takes the free spot nearest `y`. Sideways its centre slides only enough to keep the whole box inside the
+// window. Returns {on: true, x, y, rect} (centre and box) or {on: false, state} with the reason.
+export function fitPill({x, y, top = y, base = y, w, h, slack = 28}, taken, viewport, {margin = 8, edge = 20} = {}) {
+  const cx = Math.max(w / 2 + margin, Math.min(viewport.width - w / 2 - margin, x));
+  if (![x, y].every(Number.isFinite) || y < edge || y > viewport.height - edge || Math.abs(cx - x) > w * .6) return {on: false, state: 'off screen'};
+  const lo = Math.max(edge + h / 2, Math.min(y - slack, Number.isFinite(top) ? top : y)), hi = Math.min(viewport.height - edge - h / 2, Math.max(y + slack, Number.isFinite(base) ? base : y));
+  const rect = {x: cx - w / 2, y: y - h / 2, w, h};
+  let best = null;
+  for (const [s, e] of freeIntervals(rect, taken, viewport)) {
+    const a = Math.max(lo, s + h / 2), b = Math.min(hi, e - h / 2);
+    if (b < a) continue;
+    const c = Math.max(a, Math.min(b, y));
+    if (best === null || Math.abs(c - y) < Math.abs(best - y)) best = c;
+  }
+  return best === null ? {on: false, state: 'no room on screen'} : {on: true, x: cx, y: best, rect: {x: cx - w / 2, y: best - h / 2, w, h}};
+}

@@ -418,7 +418,7 @@ export async function reverseLookup([lng, lat], signal, fetcher = fetch) {
     inside: Array.isArray(hit.boundingbox) && hit.boundingbox.length === 4 && lat >= +hit.boundingbox[0] && lat <= +hit.boundingbox[1] && lng >= +hit.boundingbox[2] && lng <= +hit.boundingbox[3] && ['building', 'amenity', 'shop', 'office', 'tourism', 'leisure', 'place'].includes(hit.category)};
 }
 // How the online answer bears on the label: {verdict, text}. verdict: confirmed, street (street agrees, no number to
-// compare), differs, found (the label had no address to check), none.
+// compare), differs, nearby (Nominatim only knows a neighbour), found (the label had no address to check), none.
 export function compareAddress(label, found, ids = null) {
   if (!found || (!found.num && !found.street)) return {verdict: 'none', text: 'Nominatim has no address at this spot.'};
   const theirs = [found.num, found.street].filter(Boolean).join(' '), same = [].concat(ids || []).includes(found.element) || found.inside === true;
@@ -429,6 +429,9 @@ export function compareAddress(label, found, ids = null) {
     const [lo, hi] = String(label.num).split('–').map(v => whole(v.trim())), n = whole(found.num);
     const numOk = label.num.toLowerCase() === found.num.toLowerCase() || (lo !== null && hi !== null && hi !== undefined && n !== null && n >= lo && n <= hi);
     if (numOk && (streetOk || !mine)) return {verdict: 'confirmed', text: `Confirmed: Nominatim also reports ${theirs}${where}.`};
+    // A different number on another object some metres off is not a disagreement about this building: Nominatim
+    // simply has nothing for it, and says what is nearest (v0.1.51).
+    if (!same && found.metres !== null && found.metres > 12) return {verdict: 'nearby', text: `Nominatim has no address for this building. The nearest it knows is ${theirs}, about ${Math.round(found.metres)} m away.`};
     return {verdict: 'differs', text: `Differs: Nominatim reports ${theirs}${where}.`};
   }
   if (streetOk) return {verdict: 'street', text: found.num ? `Street confirmed. Nominatim gives the number as ${found.num}${where}.` : `Street confirmed: ${found.street}. Nominatim has no house number here either.`};

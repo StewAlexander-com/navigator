@@ -10,6 +10,8 @@ export const MEASURED = Object.freeze({
   // Smaller and lower than this, it is a shed or garage, and does not make the house beside it one of a row.
   outbuilding: Object.freeze({area: 50, height: 4.5}),
   roofAllowance: 1.2, storey: 2.9, otherStorey: 3.6,
+  // A house's walls per storey (v0.1.59): its measured height includes the roof, which is drawn on top of the walls.
+  wall: Object.freeze([2.6, 3.1]),
   // A building with no measurement takes after its measured neighbours: the nearest `k` within `reach` metres, when
   // at least `enough` of them were measured and `share` of those are houses.
   neighbours: Object.freeze({k: 6, reach: 150, enough: 4, share: .66})
@@ -44,6 +46,9 @@ export function applyMeasured(buildings, facts, {prior = false} = {}) {
     if (open && prior && (b.area ?? Infinity) < MEASURED.outbuilding.area && h <= MEASURED.outbuilding.height) {style.kind = 5; style.evidence = 'measured height'; out.outbuildings++;}
     else if (open && prior && (b.area ?? Infinity) <= MEASURED.home.area && h <= MEASURED.home.height && detached(b, buildings, MEASURED.home.gap)) {style.kind = 1; style.evidence = 'measured height'; out.homes++;}
     const floors = Number(f.floors) >= 1 ? Math.round(f.floors) : storeys(h, style.kind === 1);
+    // A house is drawn as walls with a roof on top, so its walls stop a roof's height below the measurement and
+    // each storey is an ordinary one: before, a 5.2 m bungalow was one 5.2 m storey with stretched windows.
+    if (style.kind === 1 && !style.shape) b.height = Math.round(Math.max(floors * MEASURED.wall[0], Math.min(floors * MEASURED.wall[1], h - MEASURED.roofAllowance)) * 10) / 10;
     style.floorHeight = Math.max(2.4, Math.min(6, Math.round(b.height / floors * 10) / 10)); if (style.shape) style.tagged = true;
     b.style = style;
   }
@@ -55,8 +60,8 @@ export function applyMeasured(buildings, facts, {prior = false} = {}) {
     const c = centre(b), near = known.map(k => ({k, d: Math.hypot(k.c[0] - c[0], k.c[1] - c[1])})).filter(n => n.d <= N.reach).sort((p, q) => p.d - q.d).slice(0, N.k);
     const homes = near.filter(n => n.k.b.style?.kind === 1);
     if (near.length < N.enough || homes.length / near.length < N.share || !detached(b, buildings, MEASURED.home.gap)) continue;
-    const hs = homes.map(n => n.k.b.height).sort((p, q) => p - q), h = hs[hs.length >> 1];
-    b.height = h; b.heightDefault = false; b.style.kind = 1; b.style.evidence = 'measured neighbours'; b.style.floorHeight = Math.max(2.4, Math.min(6, Math.round(h / storeys(h, true) * 10) / 10)); out.neighbours++;
+    const like = homes.map(n => n.k.b).sort((p, q) => p.height - q.height)[homes.length >> 1];
+    b.height = like.height; b.heightDefault = false; b.style.kind = 1; b.style.evidence = 'measured neighbours'; b.style.floorHeight = like.style.floorHeight; out.neighbours++;
   }
   return out;
 }

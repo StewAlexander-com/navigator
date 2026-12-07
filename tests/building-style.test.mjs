@@ -105,9 +105,11 @@ test('rectangular homes get a gable roof within the vertex estimate; other footp
  assert.equal([...g.style].filter((x,i)=>i%2===0&&x===17).length,6);assert.equal([...g.style].filter((x,i)=>i%2===0&&x===9).length,0);
  // v0.1.44: a convex five- to eight-point home gets a low hipped roof instead of a flat one; an L-shaped home stays flat.
  const hip=buildGeometry({buildings:[{...home,rings:[[[0,0],[14,0],[14,10],[7,12],[0,10]]]}]});let ht=0;for(let i=2;i<hip.position.length;i+=3)ht=Math.max(ht,hip.position[i]);assert.ok(Math.abs(ht-(6.5+GABLE_RISE*10))<1e-4,`hip apex ${ht}`);
- for(const other of [{...home,style:{kind:0,floorHeight:3.2}},{...home,style:{kind:2,floorHeight:3.2}},{...home,rings:[[[0,0],[14,0],[14,10],[8,10],[8,6],[0,6]]]},{...home,rings:[[[0,0],[20,0],[20,15],[0,15]]],bounds:[0,0,20,15]}]){
+ for(const other of [{...home,style:{kind:0,floorHeight:3.2}},{...home,style:{kind:2,floorHeight:3.2}},{...home,rings:[[[0,0],[14,0],[14,10],[11,10],[11,2],[3,2],[3,10],[0,10]]]},{...home,rings:[[[0,0],[20,0],[20,15],[0,15]]],bounds:[0,0,20,15]}]){
   const f=buildGeometry({buildings:[other]});let t=0;for(let i=2;i<f.position.length;i+=3)t=Math.max(t,f.position[i]);assert.equal(t,6.5);
  }
+ // v0.1.59: an L-shaped home whose walls can all be seen from the middle is hipped too (the U above is not).
+ const ell=buildGeometry({buildings:[{...home,rings:[[[0,0],[14,0],[14,10],[8,10],[8,6],[0,6]]]}]});let et=0;for(let i=2;i<ell.position.length;i+=3)et=Math.max(et,ell.position[i]);assert.ok(et>6.5,`L-shaped home apex ${et}`);
  const shop={...home,style:{kind:1,floorHeight:2.9,storefront:true}};assert.equal([...buildGeometry({buildings:[shop]}).style].filter((x,i)=>i%2===0&&x===9).length,6);
  // A square of 160 gabled homes stays far inside the vertex budget.
  const many={buildings:Array.from({length:160},(_,i)=>({...home,rings:[ring.map(p=>[p[0]+(i%16)*20,p[1]+Math.floor(i/16)*20])],bounds:[(i%16)*20,Math.floor(i/16)*20,(i%16)*20+14,Math.floor(i/16)*20+10],id:i}))};

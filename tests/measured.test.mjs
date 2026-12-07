@@ -15,13 +15,14 @@ test('measured heights replace defaults, and a small, low, free-standing untyped
   const facts = new Map([['way/1', {height: 4.78}], ['way/2', {height: 5}], ['way/3', {height: 5}], ['way/4', {height: 6.2}], ['way/5', {height: 4}], ['way/9', {height: 3}]]);
   const got = applyMeasured([house, row1, row2, big, tagged, none], facts, {prior: true});
   assert.deepEqual(got, {buildings: 6, matched: 5, heights: 4, homes: 1, outbuildings: 0, neighbours: 0});
-  assert.equal(house.height, 4.8); assert.equal(house.style.kind, 1); assert.equal(house.style.evidence, 'measured height'); assert.equal(house.style.floorHeight, 4.8, 'one storey');
+  assert.equal(house.height, 3.1, 'walls: the 4.8 m measured includes the roof'); assert.equal(house.style.kind, 1); assert.equal(house.style.evidence, 'measured height'); assert.equal(house.style.floorHeight, 3.1, 'one ordinary storey, not one 4.8 m storey');
   assert.equal(row1.style.kind, 0, 'a building in a row is not called a house'); assert.equal(row1.height, 5);
   assert.equal(big.style.kind, 0, 'nor a large one'); assert.equal(big.height, 6.2); assert.equal(big.style.floorHeight, 3.1, 'two storeys');
   assert.equal(tagged.height, 21, 'a height OpenStreetMap states wins'); assert.equal(none.height, 10.4, 'no measurement, no change');
   const lone = box('way/1', 0, 0, 12, 10); applyMeasured([lone], facts, {prior: false}); assert.equal(lone.style.kind, 0, 'not in a square that is not mostly small footprints'); assert.equal(lone.height, 4.8);
   const tall = box('way/1', 0, 0, 12, 10); applyMeasured([tall], new Map([['way/1', {height: 14}]]), {prior: true}); assert.equal(tall.style.kind, 0); assert.equal(tall.style.floorHeight, 3.5);
-  const counted = box('way/1', 0, 0, 12, 10); applyMeasured([counted], new Map([['way/1', {height: 9, floors: 3}]]), {prior: true}); assert.equal(counted.style.floorHeight, 3, 'a recorded floor count is used');
+  const counted = box('way/1', 0, 0, 12, 10); applyMeasured([counted], new Map([['way/1', {height: 9, floors: 3}]]), {prior: true}); assert.equal(counted.height, 7.8); assert.equal(counted.style.floorHeight, 2.6, 'a recorded floor count is used: three storeys');
+  const two = box('way/1', 0, 0, 12, 10); applyMeasured([two], new Map([['way/1', {height: 7.7}]]), {prior: true}); assert.equal(two.height, 6.2); assert.equal(two.style.floorHeight, 3.1, 'two storeys');
   const bad = box('way/1', 0, 0, 12, 10); applyMeasured([bad], new Map([['way/1', {height: 0.4}]]), {prior: true}); assert.equal(bad.height, 10.4);
 });
 test('storeys from a height: a house includes its roof', () => {
@@ -35,14 +36,14 @@ test('a small free-standing building with no measurement takes after its measure
   const facts = new Map(street.map((b, i) => [b.id, {height: [4.2, 4.8, 5.5, 4.4, 6][i]}]));
   const got = applyMeasured([...street, missed, shop, far], facts, {prior: true});
   assert.equal(got.homes, 5); assert.equal(got.neighbours, 1);
-  assert.equal(missed.style.kind, 1); assert.equal(missed.style.evidence, 'measured neighbours'); assert.equal(missed.height, 4.8, 'their median');
+  assert.equal(missed.style.kind, 1); assert.equal(missed.style.evidence, 'measured neighbours'); assert.equal(missed.height, 3.1, 'like the median house'); assert.equal(missed.style.floorHeight, 3.1);
   assert.notEqual(shop.style.kind, 1, 'a shop stays a shop'); assert.equal(shop.height, 10.4);
   assert.equal(far.style.kind, 0, 'no measured neighbours within reach'); assert.equal(far.height, 10.4);
 });
 test('a shed is a shed, and does not turn the house beside it into a row building', () => {
   const house = box('way/1', 0, 0, 12, 10), shed = box('way/2', 12.3, 0, 5, 6);
   const got = applyMeasured([house, shed], new Map([['way/1', {height: 5}], ['way/2', {height: 3}]]), {prior: true});
-  assert.equal(got.homes, 1); assert.equal(got.outbuildings, 1); assert.equal(house.style.kind, 1); assert.equal(shed.style.kind, 5); assert.equal(shed.height, 3);
+  assert.equal(got.homes, 1); assert.equal(got.outbuildings, 1); assert.equal(house.style.kind, 1); assert.equal(shed.style.kind, 5); assert.equal(shed.height, 3, 'a shed keeps its measured height');
 });
 test('two separate houses on a slanted street are both free-standing, though their bounding boxes overlap', () => {
   const turn = (pts, a) => pts.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]), a = Math.PI / 4;

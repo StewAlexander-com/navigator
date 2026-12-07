@@ -124,17 +124,18 @@ async function fetchSquare(center,radius,report=null){const r=await downloadSqua
  // default 10 m, and a small, low, free-standing building of no stated type is drawn as a house. Never waits past 3 s.
  const measured=Promise.race([measuredFacts(r.bbox),new Promise(done=>setTimeout(()=>done(null),MEASURED.timeoutMs))]).catch(()=>null);
  r.parsed.landmarks=await enrichLandmarks(r.parsed.buildings).catch(()=>0);
- const got=await measured;r.parsed.measured=got?{...applyMeasured(r.parsed.buildings,got.facts,{prior:r.parsed.prior}),tiles:got.tiles,bytes:got.bytes,skipped:got.skipped,release:got.release}:{failed:true};
+ const got=await measured;r.parsed.measured=got?{...applyMeasured(r.parsed.buildings,got.facts,{prior:r.parsed.prior}),tiles:got.tiles,bytes:got.bytes,skipped:got.skipped,stopped:got.stopped,release:got.release}:{failed:true};
  // The square is shown at once; its relations fill in when they arrive (an 'extras' message if it is still on screen).
  downloadCover(r.bbox).then(raw=>{if(!raw?.elements?.length)return;mergeExtras(r.parsed,parseExtrasRaw(raw,r.parsed.origin,r.parsed.buildings,{context:r.parsed.context,scatter:false}));r.parsed.covered=true;
   if(world===r.parsed){const e=extras(at[0],at[1],true);if(e)self.postMessage({type:'extras',extras:e},[e.surfaces.position.buffer,e.surfaces.normal.buffer,e.surfaces.uv.buffer,e.surfaces.style.buffer,e.trees.buffer]);}}).catch(()=>{/* Relations are optional. */})
   .then(()=>r.radius<=LIMITS.area&&r.provider==='Overpass'?downloadAddresses(r.bbox):null).then(raw=>{if(!raw?.elements?.length)return;
    const origin=r.parsed.origin;r.parsed.addressNodes=[...(r.parsed.addressNodes||[]),...addressPointsRaw(raw,p=>toLocal(p,origin))];
-   const more=namedThingsRaw(raw,p=>toLocal(p,origin)),had=r.parsed.namedNear||{pois:[],sites:[]};r.parsed.namedNear={pois:[...had.pois,...more.pois],sites:[...had.sites,...more.sites]};attachNames(r.parsed.buildings,r.parsed.namedNear);r.parsed.addresses=attachAddresses(r.parsed.buildings,r.parsed.addressNodes,r.parsed.roads);
-   if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});}).catch(()=>{/* Address nodes are optional. */})
-  // Last, and only where OpenStreetMap leaves more than a tenth of the buildings without a number: address points
-  // from the open registers Overture publishes, for walking-size squares. Optional like the two requests before it.
-  .then(async()=>{if(r.radius>LIMITS.area)return;const before=addressScore(r.parsed.buildings);if(!before.buildings||before.share>=ADDRESS.enough)return;
+   const more=namedThingsRaw(raw,p=>toLocal(p,origin)),had=r.parsed.namedNear||{pois:[],sites:[]};r.parsed.namedNear={pois:[...had.pois,...more.pois],sites:[...had.sites,...more.sites]};attachNames(r.parsed.buildings,r.parsed.namedNear);r.parsed.addresses=attachAddresses(r.parsed.buildings,r.parsed.addressNodes,r.parsed.roads,{register:r.parsed.register});
+   if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});}).catch(()=>{/* Address nodes are optional. */});
+  // Only where OpenStreetMap leaves more than a tenth of the buildings without a number: address points from the
+  // open registers Overture publishes, for walking-size squares. Optional, and on its own track (v0.1.59): it used to
+  // wait for the two requests above, so house numbers appeared 20 to 30 s after the scene.
+  Promise.resolve().then(async()=>{if(r.radius>LIMITS.area)return;const before=addressScore(r.parsed.buildings);if(!before.buildings||before.share>=ADDRESS.enough)return;
    const got=await registerPoints(r.bbox);r.parsed.registerFetch={release:got.release,tiles:got.tiles,bytes:got.bytes,skipped:got.skipped,points:got.points.length,before:before.weakness};
    // No register here: nothing changes on screen, but the page is told the lookup ran and found nothing.
    if(!got.points.length){if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});return;}

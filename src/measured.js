@@ -1,0 +1,38 @@
+// Measured building facts (v0.1.58). OpenStreetMap seldom says how tall a building is or what it is: in Mebane, NC
+// every outline is `building=yes` with no levels. Overture Maps publishes the same OSM outlines joined with a roof
+// height estimated from aerial imagery (and a floor count, where anyone recorded one), keyed by the OSM way id, so a
+// building here can be matched exactly, with no guessing by position. Heights are estimates, not surveys.
+export const MEASURED = Object.freeze({
+  timeoutMs: 3000,                 // the scene is not held longer than this for them
+  min: 2, max: 400,                // metres; anything outside is ignored
+  // An untyped, detached footprint this small and this low, in a square of mostly small footprints, is a house.
+  home: Object.freeze({area: 300, height: 9, gap: 1}),
+  roofAllowance: 1.2, storey: 2.9, otherStorey: 3.6
+});
+// Storeys for a measured height: a house's height includes its roof.
+export const storeys = (height, home) => Math.max(1, Math.round((height - (home ? MEASURED.roofAllowance : 0)) / (home ? MEASURED.storey : MEASURED.otherStorey)));
+// True when no other building's bounding box comes within `gap` metres of this one's: a free-standing building,
+// not one of a row. Bounding boxes overstate closeness, so this errs towards "attached".
+function detached(b, all, gap) {
+  const [a0, c0, a1, c1] = b.bounds;
+  for (const o of all) {if (o === b || o.part) continue; const [x0, y0, x1, y1] = o.bounds; if (x0 - a1 < gap && a0 - x1 < gap && y0 - c1 < gap && c0 - y1 < gap) return false;}
+  return true;
+}
+// Applies facts ({id → {height, floors}}) to parsed buildings, before anything is drawn. Only untagged values change:
+// a height or type OpenStreetMap states always wins. Returns counts for the diagnostics.
+export function applyMeasured(buildings, facts, {prior = false} = {}) {
+  const out = {buildings: buildings.length, matched: 0, heights: 0, homes: 0};
+  for (const b of buildings) {
+    const f = facts.get(b.id); if (!f || b.part) continue;
+    out.matched++;
+    const h = Number(f.height), known = Number.isFinite(h) && h >= MEASURED.min && h <= MEASURED.max;
+    if (!b.heightDefault || !known || b.hasParts) continue;
+    b.height = Math.round(h * 10) / 10; b.heightDefault = false; b.measured = true; out.heights++;
+    const style = b.style || {}, open = style.open && !style.kind;
+    if (open && prior && (b.area ?? Infinity) <= MEASURED.home.area && h <= MEASURED.home.height && detached(b, buildings, MEASURED.home.gap)) {style.kind = 1; style.evidence = 'measured height'; out.homes++;}
+    const floors = Number(f.floors) >= 1 ? Math.round(f.floors) : storeys(h, style.kind === 1);
+    style.floorHeight = Math.max(2.4, Math.min(6, Math.round(b.height / floors * 10) / 10)); if (style.shape) style.tagged = true;
+    b.style = style;
+  }
+  return out;
+}

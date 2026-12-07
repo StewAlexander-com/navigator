@@ -6,7 +6,8 @@ import {createChunkStream} from './chunks.js';
 import {validateSectorGraph} from './sectors.js';
 import {locateBuilding} from './indoor.js';
 import {addressPointsRaw,attachAddresses,addressScore,ADDRESS,namedThingsRaw,attachNames} from './addresses.js';
-import {latestRelease,addressArchive} from './overture.js';
+import {latestRelease,addressArchive,buildingArchive} from './overture.js';
+import {applyMeasured,MEASURED} from './measured.js';
 import {enrichLandmarks} from './landmarks.js';
 let world,stream,extrasAt=null,at=[0,0];
 // Surfaces and trees are rebuilt only after 40 m of movement or a new area; trees reach 220 m, surfaces the far LOD radius.
@@ -70,9 +71,10 @@ async function downloadAddresses(bbox){
 }
 // What the page is told about the area's addresses: the score, and which registers were used or refused and why.
 const addressSummary=w=>w.addresses?{score:w.addresses.score||addressScore(w.buildings),register:(w.addresses.register||[]).map(({dataset,points,used,why,nearWhy,agree,overlap,inside,near,nearAgree,nearOverlap})=>({dataset,points,used,why,nearWhy:nearWhy||'',agree,overlap,inside,near,nearAgree,nearOverlap})),fetch:w.registerFetch||null}:null;
-const labelsAt=(x,y)=>({anchors:namedAnchors(world.buildings,x,y,undefined,world.roads),blockers:occluders(world.buildings,x,y),addresses:addressSummary(world)});
+const labelsAt=(x,y)=>({anchors:namedAnchors(world.buildings,x,y,undefined,world.roads),blockers:occluders(world.buildings,x,y),addresses:addressSummary(world),measured:world.measured||null});
 // Address registers (v0.1.50): one Overture archive per worker, opened on first use.
-let registerArchive=null;
+let registerArchive=null,buildingsArchive=null,overtureRelease=null;
+async function measuredFacts(bbox){overtureRelease||=latestRelease();const release=await overtureRelease;buildingsArchive||=buildingArchive(release);return {...await buildingsArchive.buildings(bbox),release};}
 async function registerPoints(bbox){if(!registerArchive){const release=await latestRelease();registerArchive={release,archive:addressArchive(release)};}return {...await registerArchive.archive.points(bbox),release:registerArchive.release};}
 const osmApiUrl=([south,west,north,east])=>`https://api.openstreetmap.org/api/0.6/map.json?bbox=${west},${south},${east},${north}`;
 // Live areas try Overpass, then the OSM API. Both providers reveal the bounding box to that service.
@@ -118,7 +120,11 @@ self.navigatorSquares=()=>squares.map(s=>({bbox:s.bbox,radius:s.radius,bytes:s.b
 async function fetchSquare(center,radius,report=null){const r=await downloadSquare(center,radius,report);
  // Landmarks with a Wikidata id and no type from their tags: one bounded lookup of what they are, before anything is
  // built, so a pavilion or an obelisk is massed as one. Optional: on any failure they stay ordinary buildings.
+ // In step with it: measured heights for the same outlines (measured.js), so a one-storey house is not drawn at a
+ // default 10 m, and a small, low, free-standing building of no stated type is drawn as a house. Never waits past 3 s.
+ const measured=Promise.race([measuredFacts(r.bbox),new Promise(done=>setTimeout(()=>done(null),MEASURED.timeoutMs))]).catch(()=>null);
  r.parsed.landmarks=await enrichLandmarks(r.parsed.buildings).catch(()=>0);
+ const got=await measured;r.parsed.measured=got?{...applyMeasured(r.parsed.buildings,got.facts,{prior:r.parsed.prior}),tiles:got.tiles,bytes:got.bytes,skipped:got.skipped,release:got.release}:{failed:true};
  // The square is shown at once; its relations fill in when they arrive (an 'extras' message if it is still on screen).
  downloadCover(r.bbox).then(raw=>{if(!raw?.elements?.length)return;mergeExtras(r.parsed,parseExtrasRaw(raw,r.parsed.origin,r.parsed.buildings,{context:r.parsed.context,scatter:false}));r.parsed.covered=true;
   if(world===r.parsed){const e=extras(at[0],at[1],true);if(e)self.postMessage({type:'extras',extras:e},[e.surfaces.position.buffer,e.surfaces.normal.buffer,e.surfaces.uv.buffer,e.surfaces.style.buffer,e.trees.buffer]);}}).catch(()=>{/* Relations are optional. */})

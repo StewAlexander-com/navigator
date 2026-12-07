@@ -395,7 +395,7 @@ function drawMini(){
  drawWayfindingMini(c,scale);
  if(gps.target&&positioning.state.mode==='gps'){c.fillStyle='#2b8fa326';c.strokeStyle='#2b8fa3';c.lineWidth=1.5;c.beginPath();c.arc(gps.target[0],gps.target[1],Math.max(positioning.state.accuracy||0,1.5),0,Math.PI*2);c.fill();c.stroke();}
  c.restore();
- // Street names (v0.1.53), sized to read at about 10 px whatever size the circle is drawn at, and the link target:
+ // Street names (v0.1.53), sized to read at about 9 px whatever size the circle is drawn at, and the link target:
  // the circle opens OpenStreetMap on the spot you are standing on.
  const font=Math.round(MINI.cssFont*size/Math.max(60,$('minimap').clientWidth||150));c.font=`600 ${font}px Inter,-apple-system,"Segoe UI",sans-serif`;c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';
  mini.labels=miniLabels(roads,player,{font,measure:t=>c.measureText(t).width});

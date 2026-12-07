@@ -16,6 +16,13 @@ test('the overview names each street once, along its run, upright, clear of the 
  assert.equal(miniLabels([road('Martin Luther King Junior Boulevard',[[-30,150],[30,150]])],{x:0,y:0}).length,0);
  // Never more than MINI.labels.
  const grid=Array.from({length:20},(_,k)=>road(`Row ${k} St`,[[-300,-150+k*16],[300,-150+k*16]]));assert.ok(miniLabels(grid,{x:0,y:0}).length<=MINI.labels);
+ // v0.1.54, the live fault: a real street is a chain of short segments (here 12 m each, 8 px on the canvas), none
+ // long enough alone. The run is the whole stretch inside the circle.
+ const chain=road('South Spring Street',Array.from({length:51},(_,k)=>[-300+k*12,-20]));assert.deepEqual(miniLabels([chain],{x:0,y:0}).map(l=>l.text),['S Spring St']);
+ // A street split into one way per block (50 px each, shorter than its own name) is still named: the blocks join.
+ const blocks=[0,1,2,3].map(k=>road('South Spring Street',k%2?[[-150+k*77+77,-20],[-150+k*77,-20]]:[[-150+k*77,-20],[-150+k*77+77,-20]]));assert.deepEqual(miniLabels(blocks,{x:0,y:0}).map(l=>l.text),['S Spring St']);assert.equal(miniLabels(blocks.slice(0,1),{x:0,y:0}).length,0);
+ // A street that bends sharply under the text is tried elsewhere along its run, where it is straight.
+ const bend=road('Elbow Road',[[-150,40],[0,40],[0,-150]]),lb=miniLabels([bend],{x:60,y:0});assert.equal(lb.length,1);assert.ok(Math.abs(lb[0].angle)<.2||Math.abs(Math.abs(lb[0].angle)-Math.PI/2)<.2,`${lb[0].angle}`);
  assert.deepEqual(miniLabels([],{x:0,y:0}),[]);
 });
 test('the overview links to the same spot on OpenStreetMap',()=>{

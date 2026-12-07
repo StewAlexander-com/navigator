@@ -5,7 +5,8 @@ import {areaAround, areaCovers} from './sensors.js';
 import {createChunkStream} from './chunks.js';
 import {validateSectorGraph} from './sectors.js';
 import {locateBuilding} from './indoor.js';
-import {addressPointsRaw,attachAddresses} from './addresses.js';
+import {addressPointsRaw,attachAddresses,addressScore,ADDRESS} from './addresses.js';
+import {latestRelease,addressArchive} from './overture.js';
 let world,stream,extrasAt=null,at=[0,0];
 // Surfaces and trees are rebuilt only after 40 m of movement or a new area; trees reach 220 m, surfaces the far LOD radius.
 export const EXTRA_VIEW=Object.freeze({trees:700,treeRadius:220,surfaceVertices:30000,refresh:40});
@@ -66,7 +67,12 @@ async function downloadAddresses(bbox){
  const buffer=new Uint8Array(size);let at=0;for(const c of chunks){buffer.set(c,at);at+=c.length;}
  return JSON.parse(new TextDecoder().decode(buffer));
 }
-const labelsAt=(x,y)=>({anchors:namedAnchors(world.buildings,x,y,undefined,world.roads),blockers:occluders(world.buildings,x,y)});
+// What the page is told about the area's addresses: the score, and which registers were used or refused and why.
+const addressSummary=w=>w.addresses?{score:w.addresses.score||addressScore(w.buildings),register:(w.addresses.register||[]).map(({dataset,points,used,why,agree,overlap,inside,near})=>({dataset,points,used,why,agree,overlap,inside,near})),fetch:w.registerFetch||null}:null;
+const labelsAt=(x,y)=>({anchors:namedAnchors(world.buildings,x,y,undefined,world.roads),blockers:occluders(world.buildings,x,y),addresses:addressSummary(world)});
+// Address registers (v0.1.50): one Overture archive per worker, opened on first use.
+let registerArchive=null;
+async function registerPoints(bbox){if(!registerArchive){const release=await latestRelease();registerArchive={release,archive:addressArchive(release)};}return {...await registerArchive.archive.points(bbox),release:registerArchive.release};}
 const osmApiUrl=([south,west,north,east])=>`https://api.openstreetmap.org/api/0.6/map.json?bbox=${west},${south},${east},${north}`;
 // Live areas try Overpass, then the OSM API. Both providers reveal the bounding box to that service.
 // A rate limit (429/503) means slow down, not switch providers; an oversized or dense (504/timeout) square means shrink it.
@@ -113,8 +119,15 @@ async function fetchSquare(center,radius,report=null){const r=await downloadSqua
  downloadCover(r.bbox).then(raw=>{if(!raw?.elements?.length)return;mergeExtras(r.parsed,parseExtrasRaw(raw,r.parsed.origin,r.parsed.buildings,{context:r.parsed.context,scatter:false}));r.parsed.covered=true;
   if(world===r.parsed){const e=extras(at[0],at[1],true);if(e)self.postMessage({type:'extras',extras:e},[e.surfaces.position.buffer,e.surfaces.normal.buffer,e.surfaces.uv.buffer,e.surfaces.style.buffer,e.trees.buffer]);}}).catch(()=>{/* Relations are optional. */})
   .then(()=>r.radius<=LIMITS.area&&r.provider==='Overpass'?downloadAddresses(r.bbox):null).then(raw=>{if(!raw?.elements?.length)return;
-   const origin=r.parsed.origin;r.parsed.addresses=attachAddresses(r.parsed.buildings,addressPointsRaw(raw,p=>toLocal(p,origin)),r.parsed.roads);
-   if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});}).catch(()=>{/* Address nodes are optional. */});
+   const origin=r.parsed.origin;r.parsed.addressNodes=[...(r.parsed.addressNodes||[]),...addressPointsRaw(raw,p=>toLocal(p,origin))];r.parsed.addresses=attachAddresses(r.parsed.buildings,r.parsed.addressNodes,r.parsed.roads);
+   if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});}).catch(()=>{/* Address nodes are optional. */})
+  // Last, and only where OpenStreetMap leaves more than a tenth of the buildings without a number: address points
+  // from the open registers Overture publishes, for walking-size squares. Optional like the two requests before it.
+  .then(async()=>{if(r.radius>LIMITS.area)return;const before=addressScore(r.parsed.buildings);if(!before.buildings||before.share>=ADDRESS.enough)return;
+   const got=await registerPoints(r.bbox);r.parsed.registerFetch={release:got.release,tiles:got.tiles,bytes:got.bytes,skipped:got.skipped,points:got.points.length,before:before.weakness};if(!got.points.length)return;
+   const origin=r.parsed.origin;r.parsed.register=got.points.map(p=>{const [x,y]=toLocal([p.lng,p.lat],origin);return {x,y,num:p.num,street:p.street,dataset:p.dataset,postcode:p.postcode,city:p.city};});
+   r.parsed.addresses=attachAddresses(r.parsed.buildings,r.parsed.addressNodes||[],r.parsed.roads,{register:r.parsed.register});
+   if(world===r.parsed)self.postMessage({type:'labels',labels:labelsAt(at[0],at[1])});}).catch(()=>{/* Address registers are optional. */});
  const square={bbox:r.bbox,origin:center,radius:r.radius,parsed:r.parsed,bytes:r.size,provider:r.provider,timestamp:r.parsed.timestamp};remember(square);return square;}
 self.onmessage = async ({data}) => {
   const start = performance.now();

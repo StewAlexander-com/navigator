@@ -21,6 +21,19 @@ export const ADDRESS = Object.freeze({
   // right is not this rule's question; the online check on tap is where that gets tested. Both are on, and every
   // inferred label is marked. scripts/address-check.mjs measures both on any saved square.
   infer: Object.freeze({numbers: true, streets: true}),
+  // Address registers (v0.1.50, via overture.js). A register point inside a footprint (or within nodeReach of its
+  // outline) gives that building its number. A point outside every footprint goes to the nearest building within
+  // `nearReach` m only when that building's nearest point is this one and vice versa, and is marked approximate.
+  // A dataset is used in a square only if it passes there: with at least `minOverlap` buildings that OpenStreetMap
+  // also numbers, it must agree on `agree` of them; with fewer, datasets known to be badly placed (`distrust`,
+  // measured: under 35 % agreement in Toronto, São Paulo and Mexico City) are refused and others need `insideShare`
+  // of their points to sit on a footprint.
+  nearReach: 30, nearClear: 1.5, minOverlap: 12, agree: .6, insideShare: .5, distrust: /^(ca\/countrywide|br\/|mx\/)/i,
+  // Fetch a register for a square only when fewer than this share of its addressable buildings have a number.
+  enough: .9,
+  // Weakness of a building by what is known of its number: 0 a number from OSM or a register point on the building,
+  // up to 1 for nothing at all. An area's score is the mean, as a percentage; lower is better.
+  weakness: Object.freeze({osm: 0, node: 0, register: 0, near: .25, inferred: .4, street: .8, none: 1}),
   nominatim: 'https://nominatim.openstreetmap.org/reverse',
   timeoutMs: 8000,
   extract: 220
@@ -32,6 +45,8 @@ export const normStreet = name => String(name || '').toLowerCase().replace(/[.,'
 const pretty = v => {const s = String(v).split(';')[0].replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1);};
 const clip = (v, n = 80) => String(v).trim().slice(0, n);
 // A number with no street in OSM reads "No. 200", not a bare "200".
+// Registers often shout street names ("ELIZABETH Lane"); a word in capitals is put in title case.
+export const tidyStreet = s => String(s || '').split(' ').map(w => w.length > 2 && w === w.toUpperCase() && /[A-Z]/.test(w) ? w.charAt(0) + w.slice(1).toLowerCase() : w).join(' ');
 export const addressText = a => !a ? '' : a.num && !a.street ? `No. ${a.num}` : [a.num, a.street].filter(Boolean).join(' ');
 
 // A building's own address tags. A street with no house number is not an address.
@@ -69,13 +84,10 @@ const segDist = (p, q, x, y) => {const dx = q[0]-p[0], dy = q[1]-p[1], l = dx*dx
 const areaOf = r => Math.abs(r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0]*b[1] - b[0]*a[1];}, 0)) / 2;
 const whole = n => /^\d{1,6}$/.test(n) ? Number(n) : null;
 
-// Address nodes onto footprints. One address: that address. Several on one street: the range ("101–109"); otherwise
-// the first and a count. A building's own tags always win.
-function attachNodes(buildings, points) {
-  if (!points.length) return 0;
-  const cell = 64, grid = new Map(), key = (i, j) => `${i}:${j}`;
+// Which footprint each point sits on: Map(building → points); points on none get `loose = true`.
+function pointsOnFootprints(buildings, points) {
+  const cell = 64, grid = new Map(), key = (i, j) => `${i}:${j}`, found = new Map();
   for (const b of buildings) for (let i = Math.floor((b.bounds[0] - ADDRESS.nodeReach) / cell); i <= Math.floor((b.bounds[2] + ADDRESS.nodeReach) / cell); i++) for (let j = Math.floor((b.bounds[1] - ADDRESS.nodeReach) / cell); j <= Math.floor((b.bounds[3] + ADDRESS.nodeReach) / cell); j++) {const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b);}
-  const found = new Map();
   for (const p of points) {
     let best = null, bd = ADDRESS.nodeReach;
     for (const b of grid.get(key(Math.floor(p.x / cell), Math.floor(p.y / cell))) || []) {
@@ -85,19 +97,94 @@ function attachNodes(buildings, points) {
       if (inRing(r, p.x, p.y)) {best = b; break;}
       for (let k = 0; k < r.length; k++) {const d = segDist(r[k], r[(k + 1) % r.length], p.x, p.y); if (d < bd) {bd = d; best = b;}}
     }
-    if (best) {if (!found.has(best)) found.set(best, []); found.get(best).push(p);} else p.loose = true;
+    p.loose = !best;
+    if (best) {if (!found.has(best)) found.set(best, []); found.get(best).push(p);}
   }
+  return found;
+}
+// One address from the points on a building. One number: that number. Several on one street: the range
+// ("101–109"); otherwise the first and a count.
+function addressFrom(list, src) {
+  const distinct = [...new Map(list.map(p => [`${p.num}|${normStreet(p.street)}`, p])).values()];
+  const first = distinct[0], sameStreet = distinct.every(p => normStreet(p.street) === normStreet(first.street)), nums = distinct.map(p => whole(p.num));
+  let num = first.num;
+  if (distinct.length > 1) num = sameStreet && nums.every(v => v !== null) ? `${Math.min(...nums)}–${Math.max(...nums)}` : `${first.num} +${distinct.length - 1}`;
+  return {num, street: first.street, src, ...(distinct.length > 1 ? {count: distinct.length} : {})};
+}
+// OSM address nodes onto footprints. A building's own tags always win.
+function attachNodes(buildings, points) {
+  if (!points.length) return 0;
   let n = 0;
-  for (const [b, list] of found) {
+  for (const [b, list] of pointsOnFootprints(buildings, points)) {
     if (b.addr && b.addr.src === 'osm') continue;
-    const distinct = [...new Map(list.map(p => [`${p.num}|${normStreet(p.street)}`, p])).values()];
-    const first = distinct[0], sameStreet = distinct.every(p => normStreet(p.street) === normStreet(first.street)), nums = distinct.map(p => whole(p.num));
-    let num = first.num;
-    if (distinct.length > 1) num = sameStreet && nums.every(v => v !== null) ? `${Math.min(...nums)}–${Math.max(...nums)}` : `${first.num} +${distinct.length - 1}`;
-    b.addr = {num, street: first.street, src: 'node', ...(distinct.length > 1 ? {count: distinct.length} : {})};
-    n++;
+    b.addr = addressFrom(list, 'node'); n++;
   }
   return n;
+}
+const footprintDistance = (b, x, y) => {const r = b.rings[0]; if (inRing(r, x, y)) return 0; let d = Infinity; for (let k = 0; k < r.length; k++) d = Math.min(d, segDist(r[k], r[(k + 1) % r.length], x, y)); return d;};
+const sameNumber = (osm, list) => {
+  const mine = String(osm).toLowerCase().split(/[;,]/).map(v => v.trim()), theirs = list.map(p => String(p.num).toLowerCase().trim()), ints = list.map(p => whole(p.num)).filter(v => v !== null), n = whole(mine[0]);
+  if (mine.some(v => theirs.includes(v))) return true;
+  const range = String(osm).match(/^(\d+)\s*[-–]\s*(\d+)$/);
+  if (range && ints.some(v => v >= +range[1] && v <= +range[2])) return true;
+  return n !== null && ints.length > 1 && n >= Math.min(...ints) && n <= Math.max(...ints);
+};
+// Register points onto footprints (see ADDRESS.nearReach). OSM's own numbers are never replaced; they are the
+// yardstick each dataset is checked against in this square. Returns [{dataset, points, used, why, agree, overlap,
+// inside, near}] for the card and the diagnostics.
+function attachRegister(buildings, points) {
+  const report = [];
+  if (!points.length) return report;
+  const byDataset = new Map();
+  for (const p of points) {const k = p.dataset || 'unnamed'; if (!byDataset.has(k)) byDataset.set(k, []); byDataset.get(k).push(p);}
+  for (const [dataset, list] of byDataset) {
+    const on = pointsOnFootprints(buildings, list), entry = {dataset, points: list.length, used: false, why: '', agree: 0, overlap: 0, inside: 0, near: 0};
+    report.push(entry);
+    for (const [b, pts] of on) if (b.addr && ['osm', 'node'].includes(b.addr.src) && b.addr.num) {entry.overlap++; if (sameNumber(b.addr.num, pts)) entry.agree++;}
+    const share = list.filter(p => !p.loose).length / list.length;
+    if (entry.overlap >= ADDRESS.minOverlap) {
+      if (entry.agree / entry.overlap < ADDRESS.agree) {entry.why = `agrees with OpenStreetMap on only ${entry.agree} of ${entry.overlap} buildings here`; continue;}
+    } else if (ADDRESS.distrust.test(dataset)) {entry.why = 'known to be loosely placed, and too few OpenStreetMap numbers here to check it'; continue;}
+    else if (share < ADDRESS.insideShare && entry.overlap < ADDRESS.minOverlap) entry.loose = true;
+    entry.used = true;
+    const about = p => ({dataset, ...(p.postcode ? {postcode: p.postcode} : {}), ...(p.city ? {city: p.city} : {})});
+    // Points on a footprint. When most of a dataset's points miss the footprints (parcel or kerb points), even the
+    // ones that land on a building are only approximate.
+    for (const [b, pts] of on) {
+      if (b.addr) continue;
+      b.addr = {...addressFrom(pts.map(p => ({...p, street: tidyStreet(p.street)})), entry.loose ? 'near' : 'register'), ...about(pts[0]), ...(entry.loose ? {metres: 0} : {})};
+      entry.inside++;
+    }
+    // Points on no footprint: mutual nearest within nearReach.
+    const loose = list.filter(p => p.loose), cell = 64, grid = new Map(), key = (i, j) => `${i}:${j}`;
+    for (const p of loose) {const k = key(Math.floor(p.x / cell), Math.floor(p.y / cell)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p);}
+    const nearest = new Map();
+    for (const b of buildings) {
+      if (b.addr || (b.area ?? areaOf(b.rings[0])) < ADDRESS.minArea || b.style?.kind === 5) continue;
+      let best = null, bd = ADDRESS.nearReach;
+      for (let i = Math.floor((b.bounds[0] - bd) / cell); i <= Math.floor((b.bounds[2] + bd) / cell); i++) for (let j = Math.floor((b.bounds[1] - bd) / cell); j <= Math.floor((b.bounds[3] + bd) / cell); j++) for (const p of grid.get(key(i, j)) || []) {const d = footprintDistance(b, p.x, p.y); if (d < bd) {bd = d; best = p;}}
+      if (best) nearest.set(b, {p: best, d: bd});
+    }
+    for (const [b, {p, d}] of nearest) {
+      // The point must be clearly this building's: no other footprint (of any kind) within 1.5× the distance or 3 m more.
+      const clear = Math.max(d * ADDRESS.nearClear, d + 3);
+      if (buildings.some(o => o !== b && p.x >= o.bounds[0] - clear && p.x <= o.bounds[2] + clear && p.y >= o.bounds[1] - clear && p.y <= o.bounds[3] + clear && footprintDistance(o, p.x, p.y) <= clear)) continue;
+      b.addr = {num: p.num, street: tidyStreet(p.street), src: 'near', metres: Math.round(d), ...about(p)};
+      entry.near++;
+    }
+  }
+  return report;
+}
+// How well an area's buildings are numbered: {buildings, numbered, share, weakness (0–100, lower is better), by}.
+// Sheds, garages and anything under 30 m² are not counted: they have no address to find.
+export function addressScore(buildings) {
+  const by = {osm: 0, node: 0, register: 0, near: 0, inferred: 0, street: 0, none: 0}; let total = 0, sum = 0;
+  for (const b of buildings) {
+    if ((b.area ?? areaOf(b.rings[0])) < ADDRESS.minArea || b.style?.kind === 5) continue;
+    const k = b.addr ? b.addr.src : 'none'; by[k] = (by[k] || 0) + 1; total++; sum += ADDRESS.weakness[k] ?? 1;
+  }
+  const numbered = by.osm + by.node + by.register + by.near + by.inferred;
+  return {buildings: total, numbered, share: total ? numbered / total : 1, weakness: total ? Math.round(1000 * sum / total) / 10 : 0, by};
 }
 // Ways that share a name and meet end to end become one street, so a block split at a junction still orders its row.
 function chains(roads) {
@@ -167,11 +254,13 @@ function frontOf(b, streets) {
 // buildings counted so they block) both carry whole-number OSM addresses on that same street; those two numbers
 // differ by exactly two steps; a third numbered neighbour next along confirms the step; the spacing is regular; and
 // neither that number nor a loose address node is already nearby. The number is then the one missing from the run.
-export function attachAddresses(buildings, points = [], roads = [], {numbers = ADDRESS.infer.numbers, streets: streetOnly = ADDRESS.infer.streets} = {}) {
+export function attachAddresses(buildings, points = [], roads = [], {numbers = ADDRESS.infer.numbers, streets: streetOnly = ADDRESS.infer.streets, register = []} = {}) {
   for (const b of buildings) if (b.addr && !['osm', 'node'].includes(b.addr.src)) delete b.addr;
+  for (const b of buildings) b.area ??= areaOf(b.rings[0]);
   const stats = {tagged: 0, nodes: attachNodes(buildings, points), inferred: 0, streets: 0};
   for (const b of buildings) if (b.addr?.src === 'osm') stats.tagged++;
-  if (!numbers && !streetOnly) return stats;
+  stats.register = attachRegister(buildings, register);
+  if (!numbers && !streetOnly) {stats.score = addressScore(buildings); return stats;}
   const streets = chains(roads), rows = new Map(), taken = new Set();
   for (const b of buildings) {
     if (b.addr && whole(b.addr.num) !== null) taken.add(`${whole(b.addr.num)}|${normStreet(b.addr.street)}`);
@@ -189,7 +278,7 @@ export function attachAddresses(buildings, points = [], roads = [], {numbers = A
   }
   for (const p of points) if (whole(p.num) !== null) taken.add(`${whole(p.num)}|${normStreet(p.street)}`);
   const loose = points.filter(p => p.loose);
-  const numbered = (e, norm) => e && e.b.addr && ['osm', 'node'].includes(e.b.addr.src) && normStreet(e.b.addr.street) === norm ? whole(e.b.addr.num) : null;
+  const numbered = (e, norm) => e && e.b.addr && ['osm', 'node', 'register'].includes(e.b.addr.src) && normStreet(e.b.addr.street) === norm ? whole(e.b.addr.num) : null;
   for (const [k, row] of numbers ? rows : []) {
     const chain = streets[Number(k.split(':')[0])];
     row.sort((a, b) => a.t - b.t);
@@ -213,17 +302,20 @@ export function attachAddresses(buildings, points = [], roads = [], {numbers = A
     if (streetOnly && b.front?.clear && !b.addr) {b.addr = {num: '', street: b.front.chain.name, src: 'street'}; stats.streets++;}
     delete b.front;
   }
+  stats.score = addressScore(buildings);
   return stats;
 }
 // The label for a building, or null when nothing is known: {name, sub, tier, address, basis, type}. `tier` is one of
-// name, address, inferred, type, street.
+// name, address, near (an address point beside the building), inferred, type, street.
 export function buildingLabel(b) {
   const a = b.addr, address = a && a.src !== 'street' ? addressText(a) : '', type = b.what?.type || '';
   const named = b.place?.name || b.name || b.what?.title || '';
-  const basis = a?.src === 'inferred' ? `Inferred from its neighbours, numbers ${a.basis[0]} and ${a.basis[1]} on the same side of the street. Not in OpenStreetMap.` : a?.src === 'street' ? 'Inferred: the only named street this building fronts. OpenStreetMap has no house number for it.' : a?.src === 'node' ? (a.count ? `${a.count} OpenStreetMap address points inside this building.` : 'An OpenStreetMap address point inside this building.') : '';
-  const shared = {address: a ? addressText(a) : '', src: a?.src || null, basis, type, ...(a ? {num: a.num, street: a.street} : {})};
-  if (named) return {name: named, sub: a?.src === 'inferred' ? `≈ ${address}` : address || type, tier: 'name', ...shared};
-  if (a?.src === 'inferred') return {name: `≈ ${address}`, sub: type, tier: 'inferred', ...shared};
+  const via = a?.dataset ? `${a.dataset}, via Overture Maps` : 'an address register';
+  const basis = a?.src === 'register' ? (a.count ? `${a.count} address points inside this building, from ${via}. OpenStreetMap has no number for it.` : `An address point inside this building, from ${via}. OpenStreetMap has no number for it.`) : a?.src === 'near' ? `Approximate: the nearest address point${a.metres ? `, ${a.metres} m from this building` : ''} (${via}). It may belong to a neighbour.` : a?.src === 'inferred' ? `Inferred from its neighbours, numbers ${a.basis[0]} and ${a.basis[1]} on the same side of the street. Not in OpenStreetMap.` : a?.src === 'street' ? 'Inferred: the only named street this building fronts. OpenStreetMap has no house number for it.' : a?.src === 'node' ? (a.count ? `${a.count} OpenStreetMap address points inside this building.` : 'An OpenStreetMap address point inside this building.') : '';
+  const shared = {address: a ? addressText(a) : '', src: a?.src || null, basis, type, ...(a ? {num: a.num, street: a.street} : {}), ...(a?.postcode || a?.city ? {postal: [a.city, a.postcode].filter(Boolean).join(' ')} : {})};
+  const guess = a?.src === 'inferred' || a?.src === 'near';
+  if (named) return {name: named, sub: guess ? `≈ ${address}` : address || type, tier: 'name', ...shared};
+  if (guess) return {name: `≈ ${address}`, sub: type, tier: a.src === 'near' ? 'near' : 'inferred', ...shared};
   if (address) return {name: address, sub: type, tier: 'address', ...shared};
   if (type) return {name: type, sub: a?.src === 'street' ? a.street : '', tier: 'type', ...shared};
   if (a?.src === 'street') return {name: a.street, sub: '', tier: 'street', ...shared};

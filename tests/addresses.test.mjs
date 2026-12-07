@@ -80,3 +80,35 @@ test('bundled data: Los Angeles gains address labels from tags and nodes; Mebane
  assert.equal(m.addresses.tagged+m.addresses.nodes+m.addresses.inferred,0);assert.ok(m.addresses.streets>=60,`${m.addresses.streets}`);
  assert.ok(m.buildings.every(b=>!b.addr||b.addr.src==='street'));
 });
+test('v0.1.50 address registers: a point on a building numbers it, a point beside it numbers it approximately, OSM is never replaced',async()=>{
+ const {addressScore,tidyStreet}=await import('../src/addresses.js');const nad='National Address Database';
+ const b=[house(0),house(1,osm(103)),house(2),house(3),box('way/9',84,10,5,5,{style:{kind:5}})];
+ const register=[{x:6,y:12,num:'101',street:'OAK Street',dataset:nad,postcode:'27302',city:'MEBANE'},{x:26,y:12,num:'999',street:'OAK Street',dataset:nad},{x:46,y:-4,num:'105',street:'OAK Street',dataset:nad},{x:70,y:2,num:'107',street:'OAK Street',dataset:nad}];
+ const stats=attachAddresses(b,[],[oak],{numbers:false,streets:true,register});
+ assert.deepEqual(b[0].addr,{num:'101',street:'Oak Street',src:'register',dataset:nad,postcode:'27302',city:'MEBANE'});assert.equal(b[1].addr.num,'103','OSM wins');
+ assert.deepEqual(b[2].addr,{num:'105',street:'Oak Street',src:'near',metres:12,dataset:nad});
+ // The last point is 6 m from the house at x = 60 and 14 m from the shed: nearest footprint is the house, so it takes it.
+ assert.equal(b[3].addr.src,'near');assert.equal(b[3].addr.num,'107');assert.equal(b[4].addr,undefined,'a shed never takes an address');
+ assert.deepEqual(stats.register,[{dataset:nad,points:4,used:true,why:'',agree:0,overlap:1,inside:1,near:2}]);
+ const l0=buildingLabel(b[0]),l2=buildingLabel(b[2]);assert.equal(l0.name,'101 Oak Street');assert.equal(l0.tier,'address');assert.equal(l0.postal,'MEBANE 27302');assert.match(l0.basis,/address point inside this building, from National Address Database, via Overture Maps/);
+ assert.equal(l2.name,'≈ 105 Oak Street');assert.equal(l2.tier,'near');assert.match(l2.basis,/^Approximate: the nearest address point, 12 m from this building/);
+ assert.deepEqual(stats.score,{buildings:4,numbered:4,share:1,weakness:12.5,by:{osm:1,node:0,register:1,near:2,inferred:0,street:0,none:0}});
+ assert.equal(addressScore([house(0),house(1,{addr:{num:'',street:'Oak Street',src:'street'}})]).weakness,90);assert.equal(tidyStreet('ELIZABETH Lane'),'Elizabeth Lane');assert.equal(tidyStreet('East MAIN St'),'East Main St');
+ // A point between two houses, as close to one as the other, numbers neither.
+ const pair=[house(0),house(1)];attachAddresses(pair,[],[],{numbers:false,streets:false,register:[{x:16,y:12,num:'5',street:'Oak Street',dataset:nad}]});assert.equal(pair[0].addr,undefined);assert.equal(pair[1].addr,undefined);
+});
+test('v0.1.50 a register is checked against OpenStreetMap in each square and refused where it disagrees or is known to be loose',()=>{
+ const row=n=>Array.from({length:n},(_,k)=>house(k,k<14?osm(100+2*k):{}));
+ // Fourteen buildings OSM numbers; the register puts the right number on 12 of them: used, and it numbers the rest.
+ const good=row(16);let stats=attachAddresses(good,[],[oak],{numbers:false,streets:false,register:good.map((b,k)=>({x:k*20+6,y:12,num:String(k<12?100+2*k:k<14?7:100+2*k),street:'Oak Street',dataset:'fr/75/statewide'}))});
+ assert.equal(stats.register[0].used,true);assert.equal(stats.register[0].agree,12);assert.equal(stats.register[0].overlap,14);assert.equal(good[15].addr.num,'130');assert.equal(good[12].addr.num,'124','a disagreeing register point never replaces OSM');
+ // The same register shifted one house along agrees nowhere: refused, and nothing is taken from it.
+ const bad=row(16);stats=attachAddresses(bad,[],[oak],{numbers:false,streets:false,register:bad.map((b,k)=>({x:k*20+6,y:12,num:String(102+2*k),street:'Oak Street',dataset:'xx/shifted'}))});
+ assert.equal(stats.register[0].used,false);assert.match(stats.register[0].why,/agrees with OpenStreetMap on only 0 of 14 buildings here/);assert.equal(bad[15].addr,undefined);
+ // A dataset measured as loosely placed is refused where OSM has too few numbers to check it against.
+ const few=[house(0),house(1)];stats=attachAddresses(few,[],[oak],{numbers:false,streets:false,register:[{x:6,y:12,num:'1',street:'Rua A',dataset:'br/sp/statewide'}]});
+ assert.equal(stats.register[0].used,false);assert.match(stats.register[0].why,/loosely placed/);assert.equal(few[0].addr,undefined);
+ // An unchecked dataset whose points mostly miss the footprints is used, but every number from it is approximate.
+ const lots=[house(0),house(3),house(6)];stats=attachAddresses(lots,[],[oak],{numbers:false,streets:false,register:[{x:6,y:12,num:'1',street:'Oak Street',dataset:'zz/parcels'},{x:66,y:-5,num:'3',street:'Oak Street',dataset:'zz/parcels'},{x:126,y:-5,num:'5',street:'Oak Street',dataset:'zz/parcels'}]});
+ assert.deepEqual(lots.map(b=>[b.addr.num,b.addr.src]),[['1','near'],['3','near'],['5','near']]);
+});

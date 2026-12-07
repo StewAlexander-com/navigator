@@ -7,13 +7,15 @@ import {areaAround} from '../src/sensors.js';
 // download rules (session cache, prefetch, Retry-After, dense-square step-down) without a browser.
 const snapshot=fs.readFileSync(new URL('../public/osm-snapshot.json',import.meta.url),'utf8');
 const messages=[];globalThis.self={postMessage:m=>messages.push(m)};
+// Neither is the optional address-node request (v0.1.44).
+const cover=u=>decodeURIComponent(u).includes('relation[type=multipolygon]'),addresses=u=>decodeURIComponent(u).includes(';node["addr:housenumber"]'),overpass=u=>u.startsWith('https://overpass-api.de/')&&!cover(u)&&!addresses(u),osmApi=u=>u.startsWith('https://api.openstreetmap.org/');
 const fetched=[];let script=()=>({status:200,body:snapshot});
-globalThis.fetch=async url=>{fetched.push(String(url));const r=script(String(url),fetched.length);return new Response(r.body??'',{status:r.status,headers:r.headers||{}});};
+// Scripts count square downloads only (`n`), so the optional cover and address requests that trail a download cannot shift them.
+globalThis.fetch=async url=>{fetched.push(String(url));const r=script(String(url),fetched.filter(u=>overpass(u)||osmApi(u)).length);return new Response(r.body??'',{status:r.status,headers:r.headers||{}});};
 await import('../src/world.worker.js');
 let id=0;
 async function send(data){const before=messages.length;const mine=++id;await self.onmessage({data:{...data,id:mine}});return messages.slice(before).find(m=>m.id===mine&&m.type!=='progress');}
 // The optional cover request (green/water relations, v0.1.36) follows a successful download; it is not a square download.
-const cover=u=>decodeURIComponent(u).includes('relation[type=multipolygon]'),overpass=u=>u.startsWith('https://overpass-api.de/')&&!cover(u),osmApi=u=>u.startsWith('https://api.openstreetmap.org/');
 const bboxOf=u=>decodeURIComponent(u).match(/way\[building\]\(([^)]+)\)/)[1].split(',').map(Number);
 const center=toLngLat(0,3000);
 test('a live square is downloaded once per session, reused for any fix it covers, and refreshed only on request',async()=>{

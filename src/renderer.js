@@ -15,18 +15,19 @@ function treeModel(){
   g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('normal',new THREE.BufferAttribute(nor,3));g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(n*2),2));g.setAttribute('style',new THREE.BufferAttribute(style,2));return g;
 }
 
-const vertexShader = `attribute vec2 style; varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump;
-void main(){height=0.;clump=.5;local=position;norm=normal;facade=uv;buildingStyle=style;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+// `tone` is the per-building variant (1–255, 0 none; world.js VARIETY); only building geometry carries it.
+const vertexShader = `attribute vec2 style; attribute float tone; varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
+void main(){height=0.;clump=.5;variant=tone;local=position;norm=normal;facade=uv;buildingStyle=style;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
 // Trees: one instanced low-poly model (3-sided trunk, 20-face crown); each instance matrix carries position and size.
 // Per-instance shape (0 broadleaf, 1 conifer, 2 palm) morphs one shared unit model in the vertex shader, so three
 // species shapes still cost one draw call. Each instance also gets a yaw, and crown vertices a stable radial jitter
 // (hash of instance position + vertex position; shared corners hash alike, so the crown never cracks).
-const treeVertexShader = `attribute vec2 style; attribute float shape; varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump;
+const treeVertexShader = `attribute vec2 style; attribute float shape; varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
 float h1(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
 float hv(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float nv(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hv(i),hv(i+vec3(1,0,0)),f.x),mix(hv(i+vec3(0,1,0)),hv(i+vec3(1,1,0)),f.x),f.y),mix(mix(hv(i+vec3(0,0,1)),hv(i+vec3(1,0,1)),f.x),mix(hv(i+vec3(0,1,1)),hv(i+vec3(1,1,1)),f.x),f.y),f.z);}
 void main(){
- vec3 p=position,n=normal;clump=.5;vec2 id=instanceMatrix[3].xy;float yaw=h1(vec3(id,1.))*6.2832,c=cos(yaw),s=sin(yaw);
+ vec3 p=position,n=normal;clump=.5;variant=0.;vec2 id=instanceMatrix[3].xy;float yaw=h1(vec3(id,1.))*6.2832,c=cos(yaw),s=sin(yaw);
  // Per-tree seed: a hashed offset into the noise field (nearby trees no longer sample neighbouring, similar noise),
  // plus independent crown stretch, lump strength and crown-height placement.
  vec3 seed=vec3(h1(vec3(id,3.)),h1(vec3(id,7.)),h1(vec3(id,11.)))*vec3(41.,59.,23.);
@@ -60,7 +61,8 @@ void main(){float d=distance(local.xy,eye);if(d>radius)discard;float a=(1.-smoot
 // The afternoon light is art direction, independent of the measured compass/sun check.
 const fragmentShader = `precision highp float;
 uniform vec2 eye; uniform float radius; uniform float fogRadius; uniform vec2 fade; uniform float kind; uniform float ground; uniform vec3 earthA; uniform vec3 earthB; uniform vec3 leafTint;
-varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump;
+varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
+vec3 pick5(float t,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e){return t<.2?a:t<.4?b:t<.6?c:t<.8?d:e;}
 float grain(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(grain(i),grain(i+vec2(1,0)),f.x),mix(grain(i+vec2(0,1)),grain(i+vec2(1,1)),f.x),f.y);}
 // Bare ground between mapped surfaces: paving tiles in a city (ground 0), patchy ground in the countryside (1) in the
@@ -89,17 +91,40 @@ void main(){
   float type=buildingStyle.x>31.5?buildingStyle.x-25.:mod(buildingStyle.x,8.);
   float flag=buildingStyle.x>31.5?0.:floor(buildingStyle.x/8.+.001);
   vec3 albedo=vec3(.83,.84,.85);
+  // Building variety (v0.1.44): three stable pseudo-random numbers from the building's variant pick its wall tone,
+  // roof colour, window rhythm and trim. Illustrative, like the windows; variant 0 keeps the single neutral stone.
+  float vid=floor(variant+.5),varied=step(.5,vid),r1=fract(vid*.6180339),r2=fract(vid*.3819660+.25),r3=fract(vid*.7548777+.5);
+  bool roofFace=abs(n.z)>=.5;
+  if(varied>.5&&type<6.5){
+   vec3 brick=vec3(.66,.42,.34),buff=vec3(.78,.68,.55),cream=vec3(.88,.84,.74),white=vec3(.90,.89,.86),grey=vec3(.72,.73,.74);
+   // Unknown buildings stay neutral: a few greys and off-whites, no claim about material or use.
+   if(type<.5)albedo=pick5(r1,vec3(.83,.84,.85),vec3(.77,.76,.73),vec3(.86,.84,.80),vec3(.71,.73,.75),vec3(.80,.78,.75));
+   else if(type<1.5)albedo=r1<.5?pick5(r1*2.,white,cream,vec3(.86,.80,.60),vec3(.68,.75,.66),vec3(.62,.70,.78)):pick5(r1*2.-1.,grey,brick,vec3(.76,.66,.54),vec3(.84,.86,.88),vec3(.78,.62,.52));
+   else if(type<2.5)albedo=pick5(r1,buff,brick,grey,cream,vec3(.80,.63,.53));
+   else if(type<3.5)albedo=pick5(r1,brick,cream,vec3(.50,.64,.63),vec3(.80,.69,.43),white);
+   else if(type<4.5)albedo=pick5(r1,vec3(.81,.81,.80),vec3(.82,.76,.66),vec3(.46,.43,.40),vec3(.62,.68,.74),white);
+   else if(type<5.5)albedo=pick5(r1,vec3(.73,.75,.76),vec3(.80,.76,.66),vec3(.66,.74,.68),vec3(.64,.72,.78),vec3(.64,.48,.40));
+   else albedo=pick5(r1,vec3(.84,.80,.72),brick,vec3(.80,.70,.56),vec3(.71,.71,.72),cream);
+   // Roofs do not take the wall paint: shingle or tile colours on homes, a membrane grey on everything else.
+   if(roofFace)albedo=type>.5&&type<1.5?pick5(r2,vec3(.30,.30,.32),vec3(.40,.31,.26),vec3(.60,.38,.29),vec3(.36,.40,.46),vec3(.46,.46,.45)):mix(vec3(.58,.58,.57),vec3(.72,.71,.69),r2);
+  }
   if(type>6.5)albedo=type<7.5?(n.z>.6?vec3(.33,.33,.31):vec3(.62,.61,.58)):type<8.5?vec3(.70,.69,.65):type<9.5?vec3(.80,.74,.63):type<10.5?vec3(.34,.37,.42):type<11.5?vec3(.70,.75,.74):type<12.5?vec3(.70,.72,.73):type<13.5?vec3(.30,.27,.26):type<14.5?vec3(.82,.82,.80):vec3(.52,.36,.26);
   color=albedo*illumination;
   float stoneHighlight=pow(max(dot(n,normalize(sun+view)),0.),20.)*light;
   color+=vec3(.16,.14,.10)*stoneHighlight;
   color*=mix(.72,1.,smoothstep(0.,5.,local.z));
   // Homes get a darker roof (flat or gabled) so the roofline reads against pale walls.
-  if(abs(n.z)>=.5&&type>.5&&type<1.5)color*=vec3(.60,.55,.52);
+  if(roofFace&&type>.5&&type<1.5&&varied<.5)color*=vec3(.60,.55,.52);
   if(type<6.5&&abs(n.z)<.5&&detail>0.){
    float floorH=max(2.4,buildingStyle.y*.1);
    float bay=type<.5?4.8:type<1.5?3.8:type<2.5?3.2:type<3.5?4.2:type<4.5?2.8:type<5.5?6.:4.5;
+   // Bay width varies ±20 % per building and the windows widen or narrow with it.
+   bay*=mix(1.,mix(.84,1.22,r2),varied);
    vec2 cell=fract(facade/vec2(bay,floorH));
+   cell.x=(cell.x-.5)/(1.+(r3-.5)*.24*varied)+.5;
+   // Brick and terracotta walls show their courses; some buildings stand on a darker plinth.
+   color*=1.-.07*step(.82,fract(local.z/.24))*detail*varied*step(.2,albedo.r-albedo.b)*step(albedo.r,.82);
+   color*=1.-.13*step(local.z,.8)*step(.5,r2)*varied*detail*step(1.5,type+step(type,.5)*2.);
    float window=step(.19,cell.x)*step(cell.x,.73)*step(.22,cell.y)*step(cell.y,.79)*step(1.,local.z);
    // Residential windows have more solid wall; offices alone get broad repeated glazing.
    if(type<.5)window*=step(.38,cell.y);
@@ -108,6 +133,11 @@ void main(){
    else if(type>4.5&&type<5.5)window=0.;
    else if(type>5.5)window=step(.37,cell.x)*step(cell.x,.63)*step(.18,cell.y)*step(cell.y,.84)*step(.9,local.z);
    float frame=step(.15,cell.x)*step(cell.x,.77)*step(.18,cell.y)*step(cell.y,.83)*step(1.,local.z);
+   // Offices: a third are curtain wall (glass almost edge to edge), a third ribbon windows, the rest punched openings.
+   if(varied>.5&&type>3.5&&type<4.5){
+    if(r3<.3){window=step(.05,cell.x)*step(cell.x,.95)*step(.08,cell.y)*step(cell.y,.92)*step(1.,local.z);frame=window;}
+    else if(r3>.7){window=step(.30,cell.y)*step(cell.y,.72)*step(1.,local.z);frame=step(.26,cell.y)*step(cell.y,.76)*step(1.,local.z);}
+   }
    frame=type>3.5&&type<4.5?frame:window;
    if(type>4.5&&type<5.5)color*=mix(1.,.92+.08*smoothstep(.02,.08,fract(facade.x/1.6)),detail);
    // Home walls: faint horizontal siding lines; a front door in the first bay of the street-facing edge replaces its window.
@@ -118,7 +148,7 @@ void main(){
    }
    window*=detail;frame*=detail;door*=detail;
    color=mix(color,vec3(.92,.93,.94)*illumination,frame);
-   color=mix(color,vec3(.30,.22,.16)*illumination,door);
+   color=mix(color,(varied>.5?pick5(r3,vec3(.30,.22,.16),vec3(.50,.17,.14),vec3(.16,.22,.36),vec3(.18,.32,.24),vec3(.20,.20,.22)):vec3(.30,.22,.16))*illumination,door);
    // An analytic sky/ground environment creates angle-dependent glass, not scene reflections.
    vec3 reflected=reflect(-view,n);
    float sky=smoothstep(-.12,.65,reflected.z);
@@ -129,6 +159,7 @@ void main(){
    glass+=vec3(.85,.70,.45)*glint;
    // Recessed top edge gives each pane depth without geometry or shadow sampling.
    glass*=mix(.76,1.,smoothstep(.22,.34,cell.y));
+   if(varied>.5&&type>3.5&&type<4.5)glass*=mix(vec3(1.),r2<.33?vec3(.80,.95,1.05):r2<.66?vec3(.85,1.02,.92):vec3(1.05,.92,.78),.6);
    if(type>1.5&&type<2.5)glass=mix(glass,vec3(.49,.52,.51),.30);
    // Home panes: no sky tint or glint; a flat dark pane reads domestic rather than curtain-wall.
    else if(type>0.5&&type<1.5)glass=mix(glass,vec3(.34,.37,.36),.75);
@@ -136,7 +167,7 @@ void main(){
    if(flag>.5&&flag<1.5&&local.z<floorH){
     window=step(.12,cell.x)*step(cell.x,.87)*step(.18,local.z)*step(local.z,floorH*.77)*detail;
     float fascia=step(floorH*.79,local.z)*step(local.z,floorH*.94);
-    color=mix(color,vec3(.22,.34,.35)*illumination,fascia*detail);
+    color=mix(color,(varied>.5?pick5(r2,vec3(.22,.34,.35),vec3(.48,.17,.15),vec3(.15,.21,.37),vec3(.17,.31,.21),vec3(.16,.16,.17)):vec3(.22,.34,.35))*illumination,fascia*detail);
    }
    color=mix(color,glass,window);
    color*=1.-.12*step(.96,cell.y)*detail;
@@ -248,12 +279,12 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
   // tones and foliage tint (climate.js).
   const groundTone={value:0},earthA={value:new THREE.Vector3(.40,.47,.26)},earthB={value:new THREE.Vector3(.52,.46,.31)},leafTint={value:new THREE.Vector3(1,1,1)};
   // Materials: 0 buildings, 1 ground, 2 roads (180 m), 3 silhouettes, 4 surfaces (road shader, far radius), 5 trees.
-  const materials=[0,1,2,3,2,4].map((kind,i)=>new THREE.ShaderMaterial({vertexShader:kind===4?treeVertexShader:vertexShader,fragmentShader,uniforms:{eye:{value:eye},radius:{value:i===2?LIMITS.radius:i===5?TREES.radius:LOD.far},fogRadius:{value:LOD.far},fade:{value:fade},kind:{value:kind},ground:groundTone,earthA,earthB,leafTint},side:kind===4?THREE.FrontSide:THREE.DoubleSide,defaultAttributeValues:{style:[0,32],shape:[0]}}));
+  const materials=[0,1,2,3,2,4].map((kind,i)=>new THREE.ShaderMaterial({vertexShader:kind===4?treeVertexShader:vertexShader,fragmentShader,uniforms:{eye:{value:eye},radius:{value:i===2?LIMITS.radius:i===5?TREES.radius:LOD.far},fogRadius:{value:LOD.far},fade:{value:fade},kind:{value:kind},ground:groundTone,earthA,earthB,leafTint},side:kind===4?THREE.FrontSide:THREE.DoubleSide,defaultAttributeValues:{style:[0,32],shape:[0],tone:[0]}}));
   // Flat layers (ground, surfaces, roads) are drawn first, in order, without depth: painter's order replaces the
   // millimetre z offsets that flickered at distance. Buildings, trees and the chevron then depth-test normally over them.
   for(const i of [1,2,4]){materials[i].depthTest=false;materials[i].depthWrite=false;}
   const shadowMaterial=new THREE.ShaderMaterial({vertexShader:shadowVertexShader,fragmentShader:shadowFragmentShader,uniforms:{eye:{value:eye},radius:{value:TREES.radius}},transparent:true,depthWrite:false});
-  function geometry(data){const g=new THREE.BufferGeometry();for(const [key,size] of [['position',3],['normal',3],['uv',2]])g.setAttribute(key,new THREE.BufferAttribute(data[key],size));g.setAttribute('style',new THREE.BufferAttribute(data.style||new Uint8Array(data.position.length/3*2),2));return g;}
+  function geometry(data){const g=new THREE.BufferGeometry();for(const [key,size] of [['position',3],['normal',3],['uv',2]])g.setAttribute(key,new THREE.BufferAttribute(data[key],size));g.setAttribute('style',new THREE.BufferAttribute(data.style||new Uint8Array(data.position.length/3*2),2));if(data.tone)g.setAttribute('tone',new THREE.BufferAttribute(data.tone,1));return g;}
   const layer={id:'osm-world',type:'custom',renderingMode:'3d',setOrigin,
     onAdd(m,gl){
       map=m;scene=new THREE.Scene();camera=new THREE.Camera();

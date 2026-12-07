@@ -1,0 +1,272 @@
+// Building labels beyond names (v0.1.44): what OSM says a building is, its street address, and, only under strict
+// rules, an address or street inferred from its neighbours. Everything here is pure and offline; the online
+// cross-check at the bottom runs only when a label is opened and keeps nothing.
+//
+// Label tiers, best first: an OSM name (or brand/operator), an OSM address (the building's own tags, or address nodes
+// inside its footprint), an inferred house number, a building type, and last an inferred street with no number.
+// Inferred labels are always marked as inferred and say what they were inferred from.
+export const ADDRESS = Object.freeze({
+  nodeReach: 2,        // an address node counts for a footprint that contains it or whose outline is within 2 m
+  roadReach: 40,       // a building "fronts" the named street nearest its outline, within 40 m…
+  clearBy: 20,         // …only when the next differently named street is at least 20 m further from the outline…
+  clearRatio: 1.6,     // …and at least 1.6× as far (corner lots and block-filling buildings stay unlabelled)…
+  outline: 48,         // …measured from up to 48 outline corners; a named service alley is never the address street
+  rowReach: 60,        // buildings within 60 m of a street are in that street's row
+  minArea: 30,         // sheds and garages are not addressable
+  maxGap: 60,          // an inferred number sits within 60 m of each numbered neighbour…
+  gapRatio: 2.5,       // …and its two gaps differ by at most this factor
+  maxStep: 50,
+  // Which inferences are shown. The 98 % bar is about the inference given the data that is available: when OSM
+  // holds the run of neighbours the rule needs, the missing number follows from it. Whether OSM's own numbers are
+  // right is not this rule's question; the online check on tap is where that gets tested. Both are on, and every
+  // inferred label is marked. scripts/address-check.mjs measures both on any saved square.
+  infer: Object.freeze({numbers: true, streets: true}),
+  nominatim: 'https://nominatim.openstreetmap.org/reverse',
+  timeoutMs: 8000,
+  extract: 220
+});
+const FOOT = new Set(['footway', 'path', 'steps', 'cycleway', 'bridleway', 'pedestrian', 'track', 'corridor', 'platform']);
+const SHORT = {st: 'street', str: 'street', ave: 'avenue', av: 'avenue', blvd: 'boulevard', rd: 'road', dr: 'drive', ln: 'lane', ct: 'court', pl: 'place', hwy: 'highway', pkwy: 'parkway', cir: 'circle', ter: 'terrace', sq: 'square', trl: 'trail', n: 'north', s: 'south', e: 'east', w: 'west', ne: 'northeast', nw: 'northwest', se: 'southeast', sw: 'southwest'};
+// Street names compare by their words, with common abbreviations spelled out: "S. Main St." equals "South Main Street".
+export const normStreet = name => String(name || '').toLowerCase().replace(/[.,']/g, '').split(/[\s-]+/).filter(Boolean).map(w => SHORT[w] || w).join(' ');
+const pretty = v => {const s = String(v).split(';')[0].replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1);};
+const clip = (v, n = 80) => String(v).trim().slice(0, n);
+export const addressText = a => a ? [a.num, a.street].filter(Boolean).join(' ') : '';
+
+// A building's own address tags. A street with no house number is not an address.
+export function buildingAddress(tags) {
+  const num = clip(tags['addr:housenumber'] || '', 24);
+  return num ? {num, street: clip(tags['addr:street'] || tags['addr:place'] || ''), src: 'osm'} : null;
+}
+// What OSM says the building is when it has no name: {title} from a brand or operator, {type} from its use or type.
+const GENERIC = new Set(['yes', 'building', 'no', 'unclassified', 'roof', 'part']);
+export function describeTags(tags) {
+  const title = clip(tags.brand || tags.operator || '');
+  let type = '';
+  for (const [key, suffix] of [['amenity', ''], ['shop', ' shop'], ['office', ' office'], ['tourism', ''], ['leisure', ''], ['craft', ''], ['healthcare', ''], ['man_made', '']]) {
+    const v = tags[key];
+    if (!v || v === 'no') continue;
+    type = v === 'yes' ? pretty(key) : pretty(v) + suffix; break;
+  }
+  if (!type && tags.building && !GENERIC.has(String(tags.building).toLowerCase())) type = pretty(tags.building);
+  return title || type ? {...(title ? {title} : {}), ...(type ? {type: clip(type, 40)} : {})} : null;
+}
+// Address nodes ({x, y, num, street}) from GeoJSON features, or straight from a raw Overpass/OSM response.
+export function addressPoints(features, local) {
+  const out = [];
+  for (const f of features) {
+    if (f.geometry?.type !== 'Point' || !f.properties?.['addr:housenumber']) continue;
+    const [x, y] = local(f.geometry.coordinates), a = buildingAddress(f.properties);
+    if (a && Number.isFinite(x) && Number.isFinite(y)) out.push({x, y, num: a.num, street: a.street});
+  }
+  return out;
+}
+export const addressPointsRaw = (raw, local) => addressPoints((raw?.elements || []).filter(e => e.type === 'node' && e.tags && Number.isFinite(e.lat) && Number.isFinite(e.lon)).map(e => ({geometry: {type: 'Point', coordinates: [e.lon, e.lat]}, properties: e.tags})), local);
+
+const inRing = (r, x, y) => {let inside = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {const a = r[j], b = r[i]; if ((a[1] > y) !== (b[1] > y) && x < (b[0]-a[0]) * (y-a[1]) / (b[1]-a[1]) + a[0]) inside = !inside;} return inside;};
+const segDist = (p, q, x, y) => {const dx = q[0]-p[0], dy = q[1]-p[1], l = dx*dx + dy*dy || 1, t = Math.max(0, Math.min(1, ((x-p[0])*dx + (y-p[1])*dy) / l)); return Math.hypot(x-p[0]-t*dx, y-p[1]-t*dy);};
+const areaOf = r => Math.abs(r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0]*b[1] - b[0]*a[1];}, 0)) / 2;
+const whole = n => /^\d{1,6}$/.test(n) ? Number(n) : null;
+
+// Address nodes onto footprints. One address: that address. Several on one street: the range ("101–109"); otherwise
+// the first and a count. A building's own tags always win.
+function attachNodes(buildings, points) {
+  if (!points.length) return 0;
+  const cell = 64, grid = new Map(), key = (i, j) => `${i}:${j}`;
+  for (const b of buildings) for (let i = Math.floor((b.bounds[0] - ADDRESS.nodeReach) / cell); i <= Math.floor((b.bounds[2] + ADDRESS.nodeReach) / cell); i++) for (let j = Math.floor((b.bounds[1] - ADDRESS.nodeReach) / cell); j <= Math.floor((b.bounds[3] + ADDRESS.nodeReach) / cell); j++) {const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b);}
+  const found = new Map();
+  for (const p of points) {
+    let best = null, bd = ADDRESS.nodeReach;
+    for (const b of grid.get(key(Math.floor(p.x / cell), Math.floor(p.y / cell))) || []) {
+      const [a0, c0, a1, c1] = b.bounds;
+      if (p.x < a0 - bd || p.x > a1 + bd || p.y < c0 - bd || p.y > c1 + bd) continue;
+      const r = b.rings[0];
+      if (inRing(r, p.x, p.y)) {best = b; break;}
+      for (let k = 0; k < r.length; k++) {const d = segDist(r[k], r[(k + 1) % r.length], p.x, p.y); if (d < bd) {bd = d; best = b;}}
+    }
+    if (best) {if (!found.has(best)) found.set(best, []); found.get(best).push(p);} else p.loose = true;
+  }
+  let n = 0;
+  for (const [b, list] of found) {
+    if (b.addr && b.addr.src === 'osm') continue;
+    const distinct = [...new Map(list.map(p => [`${p.num}|${normStreet(p.street)}`, p])).values()];
+    const first = distinct[0], sameStreet = distinct.every(p => normStreet(p.street) === normStreet(first.street)), nums = distinct.map(p => whole(p.num));
+    let num = first.num;
+    if (distinct.length > 1) num = sameStreet && nums.every(v => v !== null) ? `${Math.min(...nums)}–${Math.max(...nums)}` : `${first.num} +${distinct.length - 1}`;
+    b.addr = {num, street: first.street, src: 'node', ...(distinct.length > 1 ? {count: distinct.length} : {})};
+    n++;
+  }
+  return n;
+}
+// Ways that share a name and meet end to end become one street, so a block split at a junction still orders its row.
+function chains(roads) {
+  const named = roads.filter(r => r.name && !FOOT.has(r.highway) && r.points?.length > 1).map(r => ({name: r.name, norm: normStreet(r.name), points: r.points.slice(), service: r.highway === 'service'}));
+  const same = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]) < .6;
+  let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < named.length; i++) for (let j = i + 1; j < named.length; j++) {
+      const a = named[i], b = named[j];
+      if (a.norm !== b.norm) continue;
+      const a0 = a.points[0], a1 = a.points.at(-1), b0 = b.points[0], b1 = b.points.at(-1);
+      let pts = null;
+      if (same(a1, b0)) pts = a.points.concat(b.points.slice(1));
+      else if (same(a1, b1)) pts = a.points.concat(b.points.slice(0, -1).reverse());
+      else if (same(a0, b1)) pts = b.points.concat(a.points.slice(1));
+      else if (same(a0, b0)) pts = b.points.slice().reverse().concat(a.points.slice(1));
+      if (!pts) continue;
+      a.points = pts; a.service = a.service && b.service; named.splice(j, 1); merged = true; break outer;
+    }
+  }
+  for (const c of named) {
+    const xs = c.points.map(p => p[0]), ys = c.points.map(p => p[1]);
+    c.bounds = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    c.along = [0]; for (let i = 1; i < c.points.length; i++) c.along.push(c.along[i - 1] + Math.hypot(c.points[i][0]-c.points[i-1][0], c.points[i][1]-c.points[i-1][1]));
+  }
+  return named;
+}
+// Nearest point of a street to (x, y): {d, t (metres along), side (±1)}; null beyond `reach`.
+function project(c, x, y, reach) {
+  const [a0, c0, a1, c1] = c.bounds;
+  if (x < a0 - reach || x > a1 + reach || y < c0 - reach || y > c1 + reach) return null;
+  let best = null;
+  for (let i = 1; i < c.points.length; i++) {
+    const p = c.points[i - 1], q = c.points[i], dx = q[0]-p[0], dy = q[1]-p[1], l = dx*dx + dy*dy;
+    if (!l) continue;
+    const u = Math.max(0, Math.min(1, ((x-p[0])*dx + (y-p[1])*dy) / l)), d = Math.hypot(x-p[0]-u*dx, y-p[1]-u*dy);
+    if (d <= reach && (!best || d < best.d)) best = {d, t: c.along[i - 1] + u * Math.sqrt(l), side: Math.sign(dx * (y-p[1]) - dy * (x-p[0])) || 1};
+  }
+  return best;
+}
+// The street a building fronts: {chain, d, t, side, clear, hits}. Distance is from the building's outline, so a
+// block-filling building that touches three streets fronts none of them clearly; position along the street and the
+// side come from the building's centre. `clear` is false on corner lots and wherever a second, differently named
+// street is nearly as close; only clear fronts are ever used for an inferred label.
+function frontOf(b, streets) {
+  const x = (b.bounds[0] + b.bounds[2]) / 2, y = (b.bounds[1] + b.bounds[3]) / 2, r = b.rings[0], every = Math.max(1, Math.ceil(r.length / ADDRESS.outline));
+  let best = null, other = Infinity;
+  const hits = [];
+  for (const c of streets) {
+    const h = project(c, x, y, ADDRESS.rowReach + Math.max(b.bounds[2] - b.bounds[0], b.bounds[3] - b.bounds[1]));
+    if (!h) continue;
+    let d = h.d;
+    for (let i = 0; i < r.length; i += every) {const e = project(c, r[i][0], r[i][1], d); if (e && e.d < d) d = e.d;}
+    if (d <= ADDRESS.rowReach) hits.push({chain: c, d, t: h.t, side: h.side});
+  }
+  for (const h of hits) if (!best || h.d < best.d) best = h;
+  if (!best) return null;
+  for (const h of hits) if (h.chain.norm !== best.chain.norm && h.d < other) other = h.d;
+  return {...best, hits, clear: !best.chain.service && best.d <= ADDRESS.roadReach && other >= best.d + ADDRESS.clearBy && other >= best.d * ADDRESS.clearRatio};
+}
+// Addresses for every building that can honestly have one. Safe to call again when more address nodes arrive:
+// earlier inferences are dropped and redone. Returns counts by source.
+//
+// A house number is inferred only when all of this holds: the building clearly fronts one named street; the buildings
+// on either side of it in that street's row (same side, in order along the street, sheds and garages not counted, corner
+// buildings counted so they block) both carry whole-number OSM addresses on that same street; those two numbers
+// differ by exactly two steps; a third numbered neighbour next along confirms the step; the spacing is regular; and
+// neither that number nor a loose address node is already nearby. The number is then the one missing from the run.
+export function attachAddresses(buildings, points = [], roads = [], {numbers = ADDRESS.infer.numbers, streets: streetOnly = ADDRESS.infer.streets} = {}) {
+  for (const b of buildings) if (b.addr && !['osm', 'node'].includes(b.addr.src)) delete b.addr;
+  const stats = {tagged: 0, nodes: attachNodes(buildings, points), inferred: 0, streets: 0};
+  for (const b of buildings) if (b.addr?.src === 'osm') stats.tagged++;
+  if (!numbers && !streetOnly) return stats;
+  const streets = chains(roads), rows = new Map(), taken = new Set();
+  for (const b of buildings) {
+    if (b.addr && whole(b.addr.num) !== null) taken.add(`${whole(b.addr.num)}|${normStreet(b.addr.street)}`);
+    b.area ??= areaOf(b.rings[0]);
+    const front = frontOf(b, streets);
+    if (!front || b.area < ADDRESS.minArea || b.style?.kind === 5) continue;
+    b.front = front;
+    // In the row of its own street, and of any other street nearly as close (so a corner building blocks both rows).
+    for (const h of front.hits) {
+      if (h.d > front.d + ADDRESS.clearBy) continue;
+      const k = `${streets.indexOf(h.chain)}:${h.side}`;
+      if (!rows.has(k)) rows.set(k, []);
+      rows.get(k).push({b, t: h.t, own: h.chain === front.chain && front.clear});
+    }
+  }
+  for (const p of points) if (whole(p.num) !== null) taken.add(`${whole(p.num)}|${normStreet(p.street)}`);
+  const loose = points.filter(p => p.loose);
+  const numbered = (e, norm) => e && e.b.addr && ['osm', 'node'].includes(e.b.addr.src) && normStreet(e.b.addr.street) === norm ? whole(e.b.addr.num) : null;
+  for (const [k, row] of numbers ? rows : []) {
+    const chain = streets[Number(k.split(':')[0])];
+    row.sort((a, b) => a.t - b.t);
+    for (let i = 1; i < row.length - 1; i++) {
+      const u = row[i];
+      if (u.b.addr || !u.own) continue;
+      const a = numbered(row[i - 1], chain.norm), c = numbered(row[i + 1], chain.norm);
+      if (a === null || c === null || (c - a) % 2 || c === a) continue;
+      const step = (c - a) / 2, ga = u.t - row[i - 1].t, gc = row[i + 1].t - u.t;
+      if (Math.abs(step) > ADDRESS.maxStep || ga > ADDRESS.maxGap || gc > ADDRESS.maxGap || Math.max(ga, gc) > ADDRESS.gapRatio * Math.max(1, Math.min(ga, gc))) continue;
+      const before = numbered(row[i - 2], chain.norm), after = numbered(row[i + 2], chain.norm);
+      if (!(before !== null && a - before === step) && !(after !== null && after - c === step)) continue;
+      const num = a + step, x = (u.b.bounds[0] + u.b.bounds[2]) / 2, y = (u.b.bounds[1] + u.b.bounds[3]) / 2;
+      if (num <= 0 || taken.has(`${num}|${chain.norm}`) || loose.some(p => Math.hypot(p.x - x, p.y - y) < 30)) continue;
+      u.b.addr = {num: String(num), street: row[i - 1].b.addr.street || chain.name, src: 'inferred', basis: [String(a), String(c)]};
+      taken.add(`${num}|${chain.norm}`); stats.inferred++;
+    }
+  }
+  // Street only: a building with no address that clearly fronts one named street.
+  for (const b of buildings) {
+    if (streetOnly && b.front?.clear && !b.addr) {b.addr = {num: '', street: b.front.chain.name, src: 'street'}; stats.streets++;}
+    delete b.front;
+  }
+  return stats;
+}
+// The label for a building, or null when nothing is known: {name, sub, tier, address, basis, type}. `tier` is one of
+// name, address, inferred, type, street.
+export function buildingLabel(b) {
+  const a = b.addr, address = a && a.src !== 'street' ? addressText(a) : '', type = b.what?.type || '';
+  const named = b.place?.name || b.name || b.what?.title || '';
+  const basis = a?.src === 'inferred' ? `Inferred from its neighbours, numbers ${a.basis[0]} and ${a.basis[1]} on the same side of the street. Not in OpenStreetMap.` : a?.src === 'street' ? 'Inferred: the only named street this building fronts. OpenStreetMap has no house number for it.' : a?.src === 'node' ? (a.count ? `${a.count} OpenStreetMap address points inside this building.` : 'An OpenStreetMap address point inside this building.') : '';
+  const shared = {address: a ? addressText(a) : '', src: a?.src || null, basis, type, ...(a ? {num: a.num, street: a.street} : {})};
+  if (named) return {name: named, sub: a?.src === 'inferred' ? `≈ ${address}` : address || type, tier: 'name', ...shared};
+  if (a?.src === 'inferred') return {name: `≈ ${address}`, sub: type, tier: 'inferred', ...shared};
+  if (address) return {name: address, sub: type, tier: 'address', ...shared};
+  if (type) return {name: type, sub: a?.src === 'street' ? a.street : '', tier: 'type', ...shared};
+  if (a?.src === 'street') return {name: a.street, sub: '', tier: 'street', ...shared};
+  return null;
+}
+
+// ---- Online cross-check, on demand only. Nothing here caches: results live in the open card and go with it.
+// One reverse lookup at the building. Nominatim answers with the nearest mapped object, which may be a neighbour or
+// the street, so the result carries how far away it is and which OSM element it is.
+export async function reverseLookup([lng, lat], signal, fetcher = fetch) {
+  if (![lng, lat].every(Number.isFinite)) throw new Error('No position for this building.');
+  const url = `${ADDRESS.nominatim}?format=jsonv2&addressdetails=1&zoom=18&lat=${lat.toFixed(6)}&lon=${lng.toFixed(6)}`;
+  const response = await fetcher(url, {signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', headers: {'Accept-Language': globalThis.navigator?.language || 'en'}});
+  if (!response.ok) throw new Error(`Nominatim returned ${response.status}.`);
+  const hit = await response.json(), a = hit?.address;
+  if (!a) return null;
+  const street = a.road || a.pedestrian || a.footway || a.path || '', M = 111319.49;
+  const metres = Number.isFinite(+hit.lat) && Number.isFinite(+hit.lon) ? Math.hypot((+hit.lon - lng) * M * Math.cos(lat * Math.PI / 180), (+hit.lat - lat) * M) : null;
+  return {num: clip(a.house_number || '', 24), street: clip(street), name: clip(hit.name || ''), kind: [hit.category, hit.type].filter(v => v && v !== 'yes').map(pretty).join(' · '),
+    place: clip([a.city || a.town || a.village || a.hamlet || a.municipality, a.state, a.postcode].filter(Boolean).join(', '), 120), element: hit.osm_type && hit.osm_id ? `${hit.osm_type}/${hit.osm_id}` : null, metres};
+}
+// How the online answer bears on the label: {verdict, text}. verdict: confirmed, street (street agrees, no number to
+// compare), differs, found (the label had no address to check), none.
+export function compareAddress(label, found, id = null) {
+  if (!found || (!found.num && !found.street)) return {verdict: 'none', text: 'Nominatim has no address at this spot.'};
+  const theirs = [found.num, found.street].filter(Boolean).join(' '), same = id && found.element === id;
+  const where = same ? ' (the same map object)' : found.metres !== null && found.metres > 12 ? ` (the nearest mapped address, about ${Math.round(found.metres)} m away, so it may belong to a neighbour)` : '';
+  const mine = label?.street ? normStreet(label.street) : '', streetOk = !!mine && mine === normStreet(found.street);
+  if (!label?.address) return {verdict: 'found', text: `Nominatim reports ${theirs}${where}.`};
+  if (label.num && found.num) {
+    const [lo, hi] = String(label.num).split('–').map(v => whole(v.trim())), n = whole(found.num);
+    const numOk = label.num.toLowerCase() === found.num.toLowerCase() || (lo !== null && hi !== null && hi !== undefined && n !== null && n >= lo && n <= hi);
+    if (numOk && (streetOk || !mine)) return {verdict: 'confirmed', text: `Confirmed: Nominatim also reports ${theirs}${where}.`};
+    return {verdict: 'differs', text: `Differs: Nominatim reports ${theirs}${where}.`};
+  }
+  if (streetOk) return {verdict: 'street', text: found.num ? `Street confirmed. Nominatim gives the number as ${found.num}${where}.` : `Street confirmed: ${found.street}. Nominatim has no house number here either.`};
+  return {verdict: 'differs', text: `Differs: Nominatim reports ${theirs}${where}.`};
+}
+// A short Wikipedia summary for an OSM `wikipedia` tag ("en:Title"): {text, url}, or null.
+export async function wikiSummary(tag, signal, fetcher = fetch) {
+  const [lang, title] = String(tag || '').includes(':') ? String(tag).split(/:(.+)/) : ['en', String(tag || '')];
+  if (!/^[a-z]{2,3}(-[a-z]{2,8})?$/.test(lang) || !title) return null;
+  const response = await fetcher(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`, {signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store'});
+  if (!response.ok) return null;
+  const page = await response.json(), text = String(page.description || '').trim();
+  return text ? {text: clip(text.charAt(0).toUpperCase() + text.slice(1), ADDRESS.extract), url: page.content_urls?.desktop?.page || null} : null;
+}

@@ -50,7 +50,8 @@ const clip = (v, n = 80) => String(v).trim().slice(0, n);
 // A number with no street in OSM reads "No. 200", not a bare "200".
 // Registers often shout street names ("ELIZABETH Lane"); a word in capitals is put in title case.
 export const tidyStreet = s => String(s || '').split(' ').map(w => w.length > 2 && w === w.toUpperCase() && /[A-Z]/.test(w) ? w.charAt(0) + w.slice(1).toLowerCase() : w).join(' ');
-export const addressText = a => !a ? '' : a.num && !a.street ? `No. ${a.num}` : [a.num, a.street].filter(Boolean).join(' ');
+// Several unrelated numbers on one building read "261 High Street +5", the count after the street.
+export const addressText = a => {if (!a) return ''; const m = String(a.num).match(/^(.*) \+(\d+)$/), num = m ? m[1] : a.num, more = m ? ` +${m[2]}` : ''; return num && !a.street ? `No. ${num}${more}` : [num, a.street].filter(Boolean).join(' ') + more;};
 
 // A building's own address tags. A street with no house number is not an address.
 export function buildingAddress(tags) {
@@ -198,7 +199,7 @@ function attachRegister(buildings, points) {
     for (const [b, pts] of on) {
       if (b.addr) continue;
       b.addr = {...addressFrom(pts.map(p => ({...p, street: tidyStreet(p.street)})), entry.loose ? 'near' : 'register'), ...about(pts[0]), ...(entry.loose ? {metres: 0} : {})};
-      delete b.addr.all; entry.inside++;
+      entry.inside++;
     }
     // Points beside a building, unless this dataset's beside-points are measurably wrong here.
     if (entry.nearOverlap >= ADDRESS.minOverlap && entry.nearAgree / entry.nearOverlap < ADDRESS.agree) {entry.nearWhy = `points beside buildings agree with OpenStreetMap on only ${entry.nearAgree} of ${entry.nearOverlap} here`; continue;}
@@ -390,7 +391,7 @@ export function buildingLabel(b) {
   const via = a?.dataset ? `${a.dataset}, via Overture Maps` : 'an address register';
   const basis = a?.src === 'register' ? (a.count ? `${a.count} address points inside this building, from ${via}. OpenStreetMap has no number for it.` : `An address point inside this building, from ${via}. OpenStreetMap has no number for it.`) : a?.src === 'near' ? `Approximate: the nearest address point${a.metres ? `, ${a.metres} m from this building` : ''} (${via}). It may belong to a neighbour.` : a?.src === 'inferred' ? `Inferred from its neighbours, numbers ${a.basis[0]} and ${a.basis[1]} on the same side of the street. Not in OpenStreetMap.` : a?.src === 'street' ? 'Inferred: the only named street this building fronts. OpenStreetMap has no house number for it.' : a?.src === 'node' ? (a.count ? `${a.count} OpenStreetMap address points inside this building.` : 'An OpenStreetMap address point inside this building.') : '';
   // `title` heads the card. Only a name or an address goes there: a type or a street is an attribute of an unnamed building.
-  const shared = {title: named || (a && a.src !== 'street' ? (guess0(a) ? `≈ ${address}` : address) : type ? `Unnamed ${type.charAt(0).toLowerCase()}${type.slice(1)}` : 'Unnamed building'), nameBasis, address: a ? addressText(a) : '', src: a?.src || null, basis, type, ...(a ? {num: a.num, street: a.street} : {}), ...(a?.postcode || a?.city ? {postal: [a.city, a.postcode].filter(Boolean).join(' ')} : {})};
+  const shared = {title: named || (a && a.src !== 'street' ? (guess0(a) ? `≈ ${address}` : address) : type ? `Unnamed ${type.charAt(0).toLowerCase()}${type.slice(1)}` : 'Unnamed building'), nameBasis, address: a ? addressText(a) : '', src: a?.src || null, basis, type, ...(a ? {num: a.num, street: a.street, ...(a.all ? {all: a.all} : {})} : {}), ...(a?.postcode || a?.city ? {postal: [a.city, a.postcode].filter(Boolean).join(' ')} : {})};
   const guess = a?.src === 'inferred' || a?.src === 'near';
   if (named) return {name: named, sub: guess ? `≈ ${address}` : address || type || b.poi?.type || b.site?.type || '', tier: 'name', ...shared};
   if (guess) return {name: `≈ ${address}`, sub: type, tier: a.src === 'near' ? 'near' : 'inferred', ...shared};
@@ -421,19 +422,21 @@ export async function reverseLookup([lng, lat], signal, fetcher = fetch) {
 // compare), differs, nearby (Nominatim only knows a neighbour), found (the label had no address to check), none.
 export function compareAddress(label, found, ids = null) {
   if (!found || (!found.num && !found.street)) return {verdict: 'none', text: 'Nominatim has no address at this spot.'};
-  const theirs = [found.num, found.street].filter(Boolean).join(' '), same = [].concat(ids || []).includes(found.element) || found.inside === true;
-  const where = same ? ' (this building)' : found.metres !== null && found.metres > 12 ? ` (the nearest mapped address, about ${Math.round(found.metres)} m away, so it may belong to a neighbour)` : '';
+  // "This building" is claimed only when Nominatim names the same map element. A bounding box that holds the point
+  // (`inside`) only means the answer is not a neighbour: no claim and no warning.
+  const theirs = [found.num, found.street].filter(Boolean).join(' '), same = [].concat(ids || []).includes(found.element), close = same || found.inside === true || found.metres === null || found.metres <= 12;
+  const where = same ? ' (this building)' : '';
   const mine = label?.street ? normStreet(label.street) : '', streetOk = !!mine && mine === normStreet(found.street);
-  if (!label?.address) return {verdict: 'found', text: `Nominatim reports ${theirs}${where}.`};
-  if (label.num && found.num) {
-    const [lo, hi] = String(label.num).split('–').map(v => whole(v.trim())), n = whole(found.num);
-    const numOk = label.num.toLowerCase() === found.num.toLowerCase() || (lo !== null && hi !== null && hi !== undefined && n !== null && n >= lo && n <= hi);
-    if (numOk && (streetOk || !mine)) return {verdict: 'confirmed', text: `Confirmed: Nominatim also reports ${theirs}${where}.`};
-    // A different number on another object some metres off is not a disagreement about this building: Nominatim
-    // simply has nothing for it, and says what is nearest (v0.1.51).
-    if (!same && found.metres !== null && found.metres > 12) return {verdict: 'nearby', text: `Nominatim has no address for this building. The nearest it knows is ${theirs}, about ${Math.round(found.metres)} m away.`};
-    return {verdict: 'differs', text: `Differs: Nominatim reports ${theirs}${where}.`};
-  }
+  // A building with several numbers ("261 +5", "209–213") is confirmed by any one of them.
+  const squash = v => String(v).toLowerCase().replace(/\s+/g, ''), n = whole(found.num), [lo, hi] = String(label?.num || '').split('–').map(v => whole(v.trim()));
+  const numOk = !!label?.num && !!found.num && (squash(label.num) === squash(found.num) || (label.all || []).some(v => squash(v) === squash(found.num)) || (lo !== null && hi !== null && hi !== undefined && n !== null && n >= lo && n <= hi));
+  if (!label?.address) return {verdict: 'found', text: `Nominatim reports ${theirs}${where}${close ? '' : `, about ${Math.round(found.metres)} m away`}.`};
+  if (numOk && (streetOk || !mine)) return {verdict: 'confirmed', text: `Confirmed: Nominatim also reports ${theirs}${where}.`};
+  // Something else some metres off (a neighbour, or the road itself) is not a disagreement about this building:
+  // Nominatim has nothing for it, and the card says what is nearest.
+  if (!close) return streetOk && !label.num ? {verdict: 'street', text: found.num ? `Street confirmed. The nearest number Nominatim knows is ${found.num}, about ${Math.round(found.metres)} m away; it may be a neighbour's.` : `Street confirmed: ${found.street}. Nominatim has no house number here either.`}
+    : {verdict: 'nearby', text: `Nominatim has no address for this building. The nearest it knows is ${theirs}${/^Highway/.test(found.kind || '') ? ' (a road)' : ''}, about ${Math.round(found.metres)} m away.`};
+  if (label.num && found.num) return {verdict: 'differs', text: `Differs: Nominatim reports ${theirs}${where}.`};
   if (streetOk) return {verdict: 'street', text: found.num ? `Street confirmed. Nominatim gives the number as ${found.num}${where}.` : `Street confirmed: ${found.street}. Nominatim has no house number here either.`};
   return {verdict: 'differs', text: `Differs: Nominatim reports ${theirs}${where}.`};
 }

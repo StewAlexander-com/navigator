@@ -58,13 +58,19 @@ test('the online check compares the label with Nominatim and says how sure the m
  assert.deepEqual(found,{num:'105',street:'Oak St',name:'',kind:'Building · House',place:'Mebane, North Carolina, 27302',element:'way/42',metres:0,inside:false});
  assert.equal(compareAddress({address:'105 Oak Street',num:'105',street:'Oak Street'},found,'way/42').verdict,'confirmed');
  assert.match(compareAddress({address:'105 Oak Street',num:'105',street:'Oak Street'},found,['node/9','way/42']).text,/this building/);
- // A large building whose centre is 36 m from the wall is still this building when its bounding box holds the point.
- assert.match(compareAddress({address:'No. 200',num:'200',street:''},{...found,num:'200',element:'way/7',metres:36,inside:true},['node/9']).text,/^Confirmed: .*\(this building\)\.$/);assert.equal(buildingLabel({addr:{num:'200',street:'',src:'osm'}}).name,'No. 200');
+ // A large building whose centre is 36 m from the wall: its bounding box holds the point, so it is not a neighbour,
+ // but only a matching element id earns the words "this building".
+ assert.equal(compareAddress({address:'No. 200',num:'200',street:''},{...found,num:'200',element:'way/7',metres:36,inside:true},['node/9']).text,'Confirmed: Nominatim also reports 200 Oak St.');
+ // Live cases (v0.1.52). A cinema with six address points, "261 +5": Nominatim's 267 is one of them.
+ assert.equal(compareAddress({address:'261 High Street +5',num:'261 +5',street:'High Street',all:['261','263','265','267','269','271']},{...found,num:'267',street:'High Street'},['way/42']).verdict,'confirmed');
+ // A register address where Nominatim only knows the lane behind, 31 m away.
+ assert.deepEqual(compareAddress({address:'324B Marrickville Road +2',num:'324B +2',street:'Marrickville Road',all:['324B','326','328']},{...found,num:'',street:'Tuohy Lane',kind:'Highway · Service',metres:31,element:'way/9',inside:false},['way/42']),{verdict:'nearby',text:'Nominatim has no address for this building. The nearest it knows is Tuohy Lane (a road), about 31 m away.'});
+ assert.equal(buildingLabel({addr:{num:'261 +5',street:'High Street',src:'node',count:6,all:['261','263','265','267','269','271']}}).name,'261 High Street +5');assert.deepEqual(buildingLabel({addr:{num:'261 +5',street:'High Street',src:'node',count:6,all:['261','263']}}).all,['261','263']);assert.equal(buildingLabel({addr:{num:'200',street:'',src:'osm'}}).name,'No. 200');
  assert.equal(compareAddress({address:'103 Oak Street',num:'103',street:'Oak Street'},found).verdict,'differs');
  // Live case: 115 Elizabeth Lane from the register; Nominatim only knows number 199, 42 m away. Not a disagreement.
  const far=compareAddress({address:'115 Elizabeth Lane',num:'115',street:'Elizabeth Lane'},{...found,num:'199',street:'Elizabeth Lane',metres:42,element:'node/5',inside:false},['way/42']);assert.equal(far.verdict,'nearby');assert.equal(far.text,'Nominatim has no address for this building. The nearest it knows is 199 Elizabeth Lane, about 42 m away.');
  assert.equal(compareAddress({address:'101–109 Oak Street',num:'101–109',street:'Oak Street'},found).verdict,'confirmed','inside a range');
- const street=compareAddress({address:'Oak Street',num:'',street:'Oak Street'},{...found,metres:30,element:'way/7'},'way/42');assert.equal(street.verdict,'street');assert.match(street.text,/number as 105 .*about 30 m away, so it may belong to a neighbour/);
+ const street=compareAddress({address:'Oak Street',num:'',street:'Oak Street'},{...found,metres:30,element:'way/7'},'way/42');assert.equal(street.verdict,'street');assert.match(street.text,/^Street confirmed\. The nearest number Nominatim knows is 105, about 30 m away; it may be a neighbour's\.$/);
  assert.equal(compareAddress({address:'Oak Street',num:'',street:'Oak Street'},{...found,street:'Elm Street'}).verdict,'differs');
  assert.equal(compareAddress({address:''},found).verdict,'found');assert.equal(compareAddress({address:'1 A'},null).verdict,'none');assert.equal(compareAddress({address:'1 A'},{num:'',street:''}).verdict,'none');
  await assert.rejects(reverseLookup([NaN,1],undefined,reply({})),/No position/);await assert.rejects(reverseLookup([1,1],undefined,async()=>({ok:false,status:429})),/429/);

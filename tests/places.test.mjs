@@ -57,6 +57,8 @@ test('arrival snaps to the nearest street centre line, never staying off-road',(
  const s=roadStart(roads,{x:10,y:0,heading:80});
  assert.equal(s.moved,true);assert.equal(s.name,'Main Street');assert.deepEqual([s.x,s.y].map(Math.round),[10,30]);assert.equal(s.heading,90);
  assert.equal(roadStart(roads,{x:10,y:0,heading:260}).heading,270);
+ // v0.1.59: arriving at a searched place, the start on the road looks back at the place.
+ assert.equal(roadStart(roads,{x:10,y:0,heading:80},{face:true}).heading,180);assert.equal(roadStart(roads,{x:10,y:-200,heading:80},{face:true}).heading,90,'too far to see: along the road');
  assert.equal(roadStart(roads,{x:0,y:32,heading:15}).moved,false);
  assert.equal(roadStart([{name:'Far Road',highway:'primary',width:10,points:[[0,400],[10,400]]}],{x:0,y:0}).y,400);
  assert.equal(roadStart([],{x:0,y:0}),null);

@@ -26,7 +26,7 @@ export const idHash = id => {let h = 2166136261; for (const c of String(id)) {h 
 // every visit. `variant` (1–255, 0 = none) picks the wall tone, window rhythm, roof colour and door colour in the
 // shader; a height that is only a documented default (no height or levels tag) is scaled by one of `heights`, so a
 // street of untagged footprints is not one flat roofline; small homes pick a gable or, one in three, a hipped roof.
-export const VARIETY = Object.freeze({heights: Object.freeze([.86, .93, 1, 1, 1.08, 1.18, 1.3]), hipEvery: 3, hipAspect: 1.6, hipPoints: 8, hipArea: 300});
+export const VARIETY = Object.freeze({heights: Object.freeze([.86, .93, 1, 1, 1.08, 1.18, 1.3]), hipEvery: 3, hipAspect: 1.6, hipPoints: 8, hipArea: 300, starPoints: 12, starArea: 340});
 export const variantOf = id => 1 + Math.floor(idHash(id) * 255);
 const variedHeight = (h, id) => Math.max(3, h * VARIETY.heights[Math.floor(idHash(`h${id}`) * VARIETY.heights.length)]);
 const isConvex = r => {let sign = 0; for (let i = 0; i < r.length; i++) {const a = r[i], b = r[(i + 1) % r.length], c = r[(i + 2) % r.length], z = (b[0]-a[0]) * (c[1]-b[1]) - (b[1]-a[1]) * (c[0]-b[0]); if (Math.abs(z) < 1e-9) continue; if (sign && Math.sign(z) !== sign) return false; sign = Math.sign(z);} return sign !== 0;};
@@ -40,7 +40,23 @@ export function homeRoof(b) {
     const a = Math.hypot(r[1][0]-r[0][0], r[1][1]-r[0][1]), c = Math.hypot(r[2][0]-r[1][0], r[2][1]-r[1][1]);
     return (b.variant || 0) % VARIETY.hipEvery === 1 && Math.max(a, c) / Math.max(.1, Math.min(a, c)) <= VARIETY.hipAspect ? 'hip' : 'gable';
   }
-  return r.length <= VARIETY.hipPoints && area <= VARIETY.hipArea && isConvex(r) ? 'hip' : null;
+  if (r.length <= VARIETY.hipPoints && area <= VARIETY.hipArea && isConvex(r)) return 'hip';
+  // An L- or T-shaped house (v0.1.59) is hipped too, when there is a point inside from which every wall can be
+  // seen: the roof planes rise to that point and none crosses a wall. A U or courtyard shape has no such point and
+  // stays flat. The point is kept on the building for the roof.
+  if (r.length > VARIETY.starPoints || area > VARIETY.starArea) return null;
+  const apex = b.hipApex === undefined ? (b.hipApex = seesEveryWall(r)) : b.hipApex;
+  return apex ? 'hip' : null;
+}
+// A point at least half a metre inside every wall's line (so inside the outline and in sight of every wall), the
+// one nearest the middle of the outline's box; null when there is none.
+function seesEveryWall(r) {
+  const xs = r.map(p => p[0]), ys = r.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const turn = Math.sign(r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1];}, 0)) || 1;
+  const ok = (x, y) => r.every((a, i) => {const b = r[(i + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return l < 1e-6 || turn * ((a[0] - x) * (b[1] - y) - (a[1] - y) * (b[0] - x)) / l >= .5;});
+  let best = null, score = Infinity; const N = 8, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) {const x = x0 + (x1 - x0) * i / N, y = y0 + (y1 - y0) * j / N, d = Math.hypot(x - mx, y - my); if (d < score && ok(x, y)) {best = [x, y]; score = d;}}
+  return best;
 }
 const hipRise = b => GABLE_RISE * Math.min(b.bounds[2]-b.bounds[0], b.bounds[3]-b.bounds[1]);
 const M = 111319.49079327358;
@@ -243,10 +259,10 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
     }
     code=b.style?.kind||0;
   }
-  function roof(rings, z, rise = 0) {
+  function roof(rings, z, rise = 0, at = null) {
     if (rise <= 0 && z > DETAIL.hiddenRoof) return;
     if (rise > 0 && rings.length === 1) {
-      const r = rings[0], cx = r.reduce((s, p) => s + p[0], 0) / r.length, cy = r.reduce((s, p) => s + p[1], 0) / r.length, apex = [cx, cy, z + rise];
+      const r = rings[0], cx = at ? at[0] : r.reduce((s, p) => s + p[0], 0) / r.length, cy = at ? at[1] : r.reduce((s, p) => s + p[1], 0) / r.length, apex = [cx, cy, z + rise];
       for (let i = 0; i < r.length; i++) {const a = [...r[i], z], c = [...r[(i+1)%r.length], z], u = [c[0]-a[0], c[1]-a[1], 0], w = [apex[0]-a[0], apex[1]-a[1], rise];
         let n = [u[1]*w[2]-u[2]*w[1], u[2]*w[0]-u[0]*w[2], u[0]*w[1]-u[1]*w[0]]; const l = Math.hypot(...n) || 1; n = n.map(v => v / l); if (n[2] < 0) n = n.map(v => -v); triangle(a, c, apex, n);}
       return;
@@ -285,7 +301,7 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
     // roof on any four-point ring uses the same gable. Everything else: pyramid when tagged, otherwise flat.
     const home = homeRoof(b);
     if (rings.length === 1 && rings[0].length === 4 && (home === 'gable' || b.roof?.shape === 'gable')) {walls(b, rings, base, top); gableRoof(rings[0], top, triangle);}
-    else if (home === 'hip') {walls(b, rings, base, top); roof(rings, top, hipRise(b));}
+    else if (home === 'hip') {walls(b, rings, base, top); roof(rings, top, hipRise(b), b.hipApex);}
     else if (crown?.setback) {
       const split = base + (top - base) * TOWER.setback;
       walls(b, rings, base, split); roof(rings, split); walls(b, [crown.setback], split, top, false);

@@ -164,7 +164,13 @@ export function addressArchive(release, fetcher = fetch, file = OVERTURE.file) {
   async function buildings([south, west, north, east]) {
     const z = Math.min(OVERTURE.zoom, (await open()).maxZoom), [x0, y0] = tileOf(west, north, z), [x1, y1] = tileOf(east, south, z), facts = new Map();
     let tiles = 0, bytes = 0, skipped = 0;
-    for (let X = Math.floor(x0); X <= Math.floor(x1); X++) for (let Y = Math.floor(y0); Y <= Math.floor(y1); Y++) {
+    // The tile under the middle of the square first. If it holds no heights at all, the region has none (central
+    // Cebu: four tiles, 1.9 MB, nothing usable), so the rest are not downloaded (v0.1.59).
+    const list = [], mx = (x0 + x1) / 2, my = (y0 + y1) / 2; let stopped = false;
+    for (let X = Math.floor(x0); X <= Math.floor(x1); X++) for (let Y = Math.floor(y0); Y <= Math.floor(y1); Y++) list.push([X, Y]);
+    list.sort((p, q) => Math.hypot(p[0] + .5 - mx, p[1] + .5 - my) - Math.hypot(q[0] + .5 - mx, q[1] + .5 - my));
+    for (const [X, Y] of list) {
+      if (tiles >= 1 && !facts.size) {stopped = true; break;}
       if (tiles + skipped >= OVERTURE.tiles) {skipped++; continue;}
       const where = await locate(z, X, Y);
       if (!where) continue;
@@ -177,7 +183,7 @@ export function addressArchive(release, fetcher = fetch, file = OVERTURE.file) {
         if (m) facts.set(`${m[1] === 'w' ? 'way' : 'relation'}/${m[2]}`, {...(Number.isFinite(height) ? {height} : {}), ...(Number.isFinite(floors) ? {floors} : {})});
       }
     }
-    return {facts, tiles, bytes, skipped};
+    return {facts, tiles, bytes, skipped, stopped};
   }
   return {points, locate, buildings};
 }

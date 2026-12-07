@@ -135,7 +135,9 @@ export async function geocode(query, fetcher = fetch) {
 // Faces along the road, whichever way is closer to the current heading. Returns {x, y, heading, moved, name} or null.
 const PATHS = new Set(['footway', 'path', 'pedestrian', 'steps', 'cycleway', 'bridleway', 'corridor']);
 const FAST = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link']);
-export function roadStart(roads, {x = 0, y = 0, heading = 0} = {}) {
+// With `face`, a start moved onto a road looks back at the point asked for (the house, the landmark) when that is
+// 4 to 150 m away, not along the road.
+export function roadStart(roads, {x = 0, y = 0, heading = 0} = {}, {face = false} = {}) {
   let best = null;
   for (const road of roads || []) {
     const p = road.points || [], hw = road.highway || '';
@@ -151,6 +153,7 @@ export function roadStart(roads, {x = 0, y = 0, heading = 0} = {}) {
   if (!best) return null;
   if (!best.path && best.d <= (best.road.width || 6) / 2) return {x, y, heading, moved: false, name: best.road.name || ''};
   const along = (Math.atan2(best.dx, best.dy) * 180 / Math.PI + 360) % 360, diff = Math.abs(((heading - along + 540) % 360) - 180);
-  return {x: best.px, y: best.py, heading: diff <= 90 ? along : (along + 180) % 360, moved: true, name: best.road.name || ''};
+  const toward = face && best.d >= 4 && best.d <= 150 ? (Math.atan2(x - best.px, y - best.py) * 180 / Math.PI + 360) % 360 : null;
+  return {x: best.px, y: best.py, heading: toward ?? (diff <= 90 ? along : (along + 180) % 360), moved: true, name: best.road.name || ''};
 }
 export const formatPoint = ([lng, lat]) => `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lng).toFixed(4)}° ${lng < 0 ? 'W' : 'E'}`;

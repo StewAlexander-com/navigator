@@ -8,7 +8,7 @@ import {buildingLabel} from './addresses.js';
 // `shown` plain pills at once, the best first; each tier is readable out to its `reach` (metres) and pays `penalty`
 // metres in the ranking, so a name 40 m away beats a bare street label 20 m away.
 export const LABELS = Object.freeze({radius: 175, occluderRadius: 160, shown: 10, special: 3, specialDistance: 150, foodDistance: 85, near: 6, nearMax: 9, maxDistance: 120, lift: 5, minLift: 2.4, offset: .6, closeDistance: 2.5, api: 'https://api.openstreetmap.org/api/0.6',
-  walls: 6, minWall: 5, reach: Object.freeze({name: 70, address: 55, inferred: 45, type: 35, street: 30}), penalty: Object.freeze({name: 0, address: 8, inferred: 14, type: 22, street: 26})});
+  walls: 6, minWall: 5, aim: .27, cone: .78, nearCone: .5, tall: 2, tallPer: 15, reach: Object.freeze({name: 70, address: 55, inferred: 45, type: 35, street: 30}), penalty: Object.freeze({name: 0, address: 8, inferred: 14, type: 22, street: 26})});
 const orient = r => r.reduce((s, a, i) => {const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1];}, 0) > 0 ? 1 : -1;
 // The wall that faces the street: of edges at least 4 m long, the one whose midpoint is nearest a non-footway road
 // (within 40 m), computed once per building and cached. Falls back to the longest edge.
@@ -115,20 +115,24 @@ export function visibleLabels(anchors, blockers, {x, y, heading}, shown = LABELS
       far.push({...a, d, near: d});
       continue;
     }
-    const tier = a.tier || 'name', reach = LABELS.reach[tier] ?? LABELS.reach.name;
+    // A tall building fills the view from further off, so its reach grows with height: ×1 up to 15 m, ×2 from 30 m.
+    const tier = a.tier || 'name', reach = (LABELS.reach[tier] ?? LABELS.reach.name) * Math.max(1, Math.min(LABELS.tall, (a.height || 0) / LABELS.tallPer));
     if (Math.hypot(a.x - x, a.y - y) > reach + 120) continue;
     const own = blockers.find(o => o.id === a.id), dist = own ? ringDistance(own.ring, x, y) : Math.hypot(a.x - x, a.y - y), near = dist <= LABELS.nearMax;
     if (dist > reach) continue;
     // The pill goes on the wall you are looking at: of the building's long outer walls that face you, the one whose
-    // label point is closest to the centre of view. On that wall it sits where your line of sight meets it (the wall
-    // point nearest a target ahead of you: 4 m up close, the wall's own distance otherwise), 0.6 m outside.
+    // label point is closest to the centre of view. On that wall it sits where your line of sight meets it; on a wall
+    // you are walking alongside (no meeting point) it sits far enough ahead to be about 15° off centre, so it is on
+    // screen rather than beside your shoulder (v0.1.46). 0.6 m outside the wall either way.
     const spots = [];
     for (const [ax, ay, bx, by, nx, ny] of a.walls || [[...a.wall, a.nx, a.ny]]) {
       if ((x - ax) * nx + (y - ay) * ny < .3) continue;
-      const wx = bx-ax, wy = by-ay, l = wx*wx + wy*wy || 1, ahead = near ? 4 : Math.max(4, Math.min(reach, (x - ax) * nx + (y - ay) * ny)), tx = x + fx * ahead, ty = y + fy * ahead;
+      const wx = bx-ax, wy = by-ay, l = wx*wx + wy*wy || 1, perp = (x - ax) * nx + (y - ay) * ny, ahead = Math.max(4, Math.min(reach * .9, perp / Math.max(LABELS.aim, -(fx * nx + fy * ny)))), tx = x + fx * ahead, ty = y + fy * ahead;
       const t = Math.max(.08, Math.min(.92, ((tx-ax)*wx + (ty-ay)*wy) / l)), px = ax + t*wx + nx * LABELS.offset, py = ay + t*wy + ny * LABELS.offset;
       const dx = px - x, dy = py - y, d = Math.hypot(dx, dy), front = dx * fx + dy * fy;
-      if (d > reach || front < (near ? .5 : 2)) continue;
+      // Only spots inside the view cone (about 39° off centre; 60° up close) count: one beside your shoulder would
+      // take a slot and never be on screen.
+      if (d > reach || front < (near ? .5 : 2) || front / d < (near ? LABELS.nearCone : LABELS.cone)) continue;
       spots.push({px, py, d, off: d / Math.max(.2, front / d)});
     }
     if (!spots.length) continue;

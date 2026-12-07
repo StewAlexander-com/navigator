@@ -11,15 +11,17 @@ test('only buildings with something to say get anchors, on the outside of the ch
 test('visibility (v0.1.44): every label in front, facing and unoccluded, out to its tier\'s reach, best first',()=>{
  const hall=box('way/1',10,-10,20,20,{name:'Hall',frontEdge:3}),other=box('way/2',10,20,20,20,{name:'Annex',frontEdge:3});
  const a=namedAnchors([hall,other],0,0),o=occluders([hall,other],0,0);
- assert.deepEqual(visibleLabels(a,o,{x:6,y:0,heading:90}).map(v=>v.name),['Hall','Annex'],'4 m from the wall: the near one first');
- assert.deepEqual(visibleLabels(a,o,{x:0,y:0,heading:90}).map(v=>v.name),['Hall','Annex'],'10 m away: still named');
- assert.equal(visibleLabels(a,o,{x:-70,y:0,heading:90}).length,0,'beyond a name\'s 70 m reach');
+ assert.deepEqual(visibleLabels(a,o,{x:6,y:0,heading:90}).map(v=>v.name),['Hall'],'4 m from the wall: the neighbour is beside you, outside the view cone');
+ assert.deepEqual(visibleLabels(a,o,{x:-20,y:0,heading:90}).map(v=>v.name),['Hall','Annex'],'30 m back: both are in view, the near one first');
+ // v0.1.46: a 45 m tower is named from twice as far as a low building.
+ const tower=box('way/5',10,-10,20,20,{name:'Tower',height:45,frontEdge:3});assert.deepEqual(visibleLabels(namedAnchors([tower],0,0),occluders([tower],0,0),{x:-110,y:0,heading:90}).map(v=>v.name),['Tower']);
+ assert.equal(visibleLabels(a,o,{x:-110,y:0,heading:90}).length,0,'beyond the reach of a name on a 20 m building (70 m × 20/15)');
  assert.equal(visibleLabels(a,o,{x:6,y:0,heading:270}).length,0,'behind the camera');
  const wall=box('way/9',7,-3,1,6);assert.equal(visibleLabels(namedAnchors([hall],0,0),occluders([hall,wall],0,0),{x:5,y:0,heading:90}).length,0,'occluded');
  // A row of twenty addressed houses: never more than LABELS.shown plain pills, nearest first.
  const row=Array.from({length:20},(_,k)=>box(`way/${100+k}`,10,-200+k*20,12,12,{addr:{num:String(100+2*k),street:'Oak Street',src:'osm'},frontEdge:3}));
- const many=visibleLabels(namedAnchors(row,0,0),occluders(row,0,0),{x:0,y:0,heading:90});
- assert.ok(many.length>3&&many.length<=LABELS.shown,`${many.length}`);assert.ok(many.every((v,i)=>i===0||v.score>=many[i-1].score));assert.ok(many.every(v=>v.tier==='address'&&v.d<=LABELS.reach.address));
+ const many=visibleLabels(namedAnchors(row,-40,0),occluders(row,-40,0),{x:-40,y:0,heading:90});
+ assert.ok(many.length>3&&many.length<=LABELS.shown,`${many.length}`);assert.ok(many.every((v,i)=>i===0||v.score>=many[i-1].score));assert.ok(many.every(v=>v.tier==='address'&&v.d<=LABELS.reach.address*20/15));
 });
 test('v0.1.45: the pill goes on the wall you are looking at, not only the street wall',()=>{
  // A 40 m square block whose street wall (edge 3, x = 0) faces west; the viewer stands south of it looking north.

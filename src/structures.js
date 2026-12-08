@@ -86,7 +86,7 @@ const ccw = r => signedArea(r) < 0 ? r.slice().reverse() : r;
 const centroid = r => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 const inRing = (r, x, y) => {let inside = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {const a = r[j], b = r[i]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;} return inside;};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const MONUMENTS = new Set(['obelisk', 'statue', 'pavilion', 'tower']);
+const MONUMENTS = new Set(['obelisk', 'statue', 'pavilion', 'tower', 'lighthouse', 'arch']);
 function face(emit, a, b, c, code, centre) {
   const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
   let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -284,37 +284,76 @@ export function emitShaped(b, emit, segments = 16) {
     pyramid(emit, eaves, eave, rise, roof); top(eave + rise);
     return true;
   }
-  if (shape === 'obelisk' || shape === 'statue') {
-    // A stepped plinth and a shaft: a tall tapering one for an obelisk or column, a short one for a statue.
-    const s0 = Math.min(L, W), total = tagged ? h : shape === 'obelisk' ? clamp(s0 * 3.2, 6, 30) : clamp(s0 * 1.6, 3, 9), base = shape === 'obelisk' ? Math.min(1.6, total * .12) : total * .4;
-    walls(emit, ring, 0, base, S.stone); cap(emit, ring, base, S.stone);
-    const steps = shape === 'obelisk' ? [[.5, .55], [.42, .9]] : [[.34, .78], [.26, .96]]; let z = base;
-    for (const [k, share] of steps) {const q = rect(box.c, box.u, s0 * k, s0 * k), z1 = base + (total - base) * share; walls(emit, q, z, z1, shape === 'statue' ? S.metal : S.stone); z = z1;}
-    pyramid(emit, rect(box.c, box.u, s0 * steps[1][0], s0 * steps[1][0]), z, total - z, shape === 'statue' ? S.metal : S.stone); top(total);
+  // v0.1.60: these all used the church's stone, on which the shader draws a lancet window every 4 m, so obelisks,
+  // forts and towers carried church windows. They are plain masonry now, and each has the features of its type.
+  // A side that narrows as it rises, between two concentric rectangles.
+  const taper = (s0, s1, z0, z1, code) => {const lo = rect(box.c, box.u, s0, s0), hi = rect(box.c, box.u, s1, s1); for (let k = 0; k < 4; k++) {const a = [...lo[k], z0], bb = [...lo[(k + 1) % 4], z0], cc = [...hi[(k + 1) % 4], z1], d = [...hi[k], z1]; face(emit, a, bb, cc, code, box.c); face(emit, a, cc, d, code, box.c);}};
+  if (shape === 'obelisk') {
+    // A low base, one shaft tapering all the way up, and a pyramidion: the Washington Monument's outline.
+    const s0 = Math.min(L, W), total = tagged ? h : clamp(s0 * 3.6, 6, 40), base = Math.min(1.2, total * .06), tip = Math.min(total * .1, s0 * .9), z1 = total - tip;
+    walls(emit, ring, 0, base, S.masonry); cap(emit, ring, base, S.masonry);
+    taper(s0 * .7, s0 * .5, base, z1, S.masonry); pyramid(emit, rect(box.c, box.u, s0 * .5, s0 * .5), z1, tip, S.masonry); top(total);
+    return true;
+  }
+  if (shape === 'statue') {
+    // A masonry plinth and a metal figure: legs and body narrowing to the shoulders, then a head.
+    const s0 = Math.min(L, W), total = tagged ? h : clamp(s0 * 1.8, 3, 10), base = total * .42, body = base + (total - base) * .8;
+    walls(emit, ring, 0, base * .2, S.masonry); cap(emit, ring, base * .2, S.masonry);
+    const plinth = rect(box.c, box.u, s0 * .62, s0 * .62); walls(emit, plinth, base * .2, base, S.masonry); cap(emit, plinth, base, S.masonry);
+    taper(s0 * .3, s0 * .2, base, body, S.metal); cap(emit, rect(box.c, box.u, s0 * .2, s0 * .2), body, S.metal);
+    const head = rect(box.c, box.u, s0 * .13, s0 * .13); walls(emit, head, body, total, S.metal); cap(emit, head, total, S.metal); top(total);
+    return true;
+  }
+  if (shape === 'lighthouse') {
+    // A round white tower narrowing upward, a gallery, a glazed lantern and a small dome.
+    const r = Math.sqrt(area / Math.PI), c = inRing(ring, ...box.c) ? box.c : centroid(ring), total = tagged ? h : clamp(r * 7, 12, 45), shaft = total * .78, lantern = total * .14, n = Math.max(8, segments);
+    const ringAt = k => circle(c, r * k, n), lo = ringAt(1), hi = ringAt(.68);
+    for (let k = 0; k < n; k++) {const a = [...lo[k], 0], bb = [...lo[(k + 1) % n], 0], cc = [...hi[(k + 1) % n], shaft], d = [...hi[k], shaft]; face(emit, a, bb, cc, S.tank, c); face(emit, a, cc, d, S.tank, c);}
+    const deck = ringAt(.92); under(emit, deck, shaft, S.concrete); walls(emit, deck, shaft, shaft + .35, S.concrete); cap(emit, deck, shaft + .35, S.concrete);
+    walls(emit, ringAt(.5), shaft + .35, shaft + lantern, S.dome); cap(emit, ringAt(.6), shaft + lantern, S.slate); dome(emit, c, shaft + lantern, r * .5, n, S.slate); top(total);
     return true;
   }
   if (shape === 'tower') {
-    // A shaft on the whole footprint with a pointed cap: bell and clock towers, lighthouses, water towers, minarets.
-    const s0 = Math.min(L, W), shaft = tagged ? h * .86 : clamp(s0 * 3.2, 12, 55), cone = tagged ? h * .14 : clamp(s0 * .7, 2, 9);
-    walls(emit, ring, 0, shaft, S.stone); pyramid(emit, ring, shaft, cone, S.slate); top(shaft + cone);
+    // Bell and clock towers, watchtowers, minarets: a masonry shaft, an open belfry near the top, and a spire.
+    const s0 = Math.min(L, W), total = tagged ? h : clamp(s0 * 3.8, 12, 60), spire = total * .16, belfry = clamp(total * .16, 2.6, 7), shaft = total - spire - belfry;
+    walls(emit, ring, 0, shaft, S.masonry);
+    if (segments > 8 && s0 >= 3) {arcade(emit, ring, shaft, shaft + belfry, S.masonry, Math.min(.5, s0 * .1)); cap(emit, ring, shaft + .05, S.masonry); under(emit, ring, shaft + belfry, S.timber);}
+    else walls(emit, ring, shaft, shaft + belfry, S.masonry);
+    pyramid(emit, ring, shaft + belfry, spire, S.slate); top(total);
     return true;
   }
   if (shape === 'dome') {
     // A drum under a dome: planetariums, observatories, mausoleums, stupas.
     const r = Math.sqrt(area / Math.PI) * .82, c = inRing(ring, ...box.c) ? box.c : centroid(ring), drum = tagged ? Math.max(2.5, h - r) : clamp(r * .7, 3, 12);
-    walls(emit, ring, 0, drum, S.stone); cap(emit, ring, drum, S.stone); dome(emit, c, drum, r, segments, S.dome); top(drum + r);
+    walls(emit, ring, 0, drum, S.masonry); cap(emit, ring, drum, S.masonry); dome(emit, c, drum, r, segments, S.dome); top(drum + r);
+    return true;
+  }
+  if (shape === 'arch') {
+    // Triumphal arches and city gates: a block pierced by an arch in each face that is wide enough, under a solid attic.
+    const total = tagged ? h : clamp(W * 1.15, 7, 30), opening = total * .74, t = clamp(W * .22, .6, 3.5);
+    if (segments > 8) {arcade(emit, ring, 0, opening, S.masonry, t); under(emit, ring, opening, S.masonry);} else walls(emit, ring, 0, opening, S.masonry);
+    walls(emit, ring, opening, total, S.masonry); cap(emit, ring, total, S.masonry); top(total);
     return true;
   }
   if (shape === 'fort') {
-    // Castles, forts, city gates and triumphal arches: plain stone to a parapet, with a turret at each corner of the
+    // Castles and forts: plain masonry to a battlemented parapet, with a taller turret at each corner of the
     // footprint's box when it is large enough to have corners worth marking.
-    const wall = tagged ? h : clamp(Math.min(L, W) * .5, 6, 16);
-    walls(emit, ring, 0, wall, S.stone); cap(emit, ring, wall, S.stone);
-    if (Math.min(L, W) >= 14 && fill >= .6) for (const [su, sv] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const t = clamp(Math.min(L, W) * .16, 2.5, 6), m = [box.c[0] + box.u[0] * su * (L - t) / 2 + box.v[0] * sv * (W - t) / 2, box.c[1] + box.u[1] * su * (L - t) / 2 + box.v[1] * sv * (W - t) / 2];
-      walls(emit, rect(m, box.u, t, t), wall, wall * 1.3, S.stone); cap(emit, rect(m, box.u, t, t), wall * 1.3, S.stone);
+    const wall = tagged ? h : clamp(Math.min(L, W) * .5, 6, 16), turrets = Math.min(L, W) >= 14 && fill >= .6;
+    walls(emit, ring, 0, wall, S.masonry); cap(emit, ring, wall, S.masonry);
+    // Battlements, near only: merlons along the wall top, at most about forty of them.
+    if (segments > 8) {
+      const per = ring.reduce((sum, p, k) => sum + Math.hypot(ring[(k + 1) % ring.length][0] - p[0], ring[(k + 1) % ring.length][1] - p[1]), 0), step = Math.max(2.6, per / 40);
+      for (let k = 0; k < ring.length; k++) {
+        const a = ring[k], bb = ring[(k + 1) % ring.length], l = Math.hypot(bb[0] - a[0], bb[1] - a[1]), count = Math.floor(l / step); if (!count) continue;
+        const u = [(bb[0] - a[0]) / l, (bb[1] - a[1]) / l], inward = [-u[1], u[0]], gap = l / count;
+        for (let m = 0; m < count; m++) {const mid = [a[0] + u[0] * gap * (m + .5) + inward[0] * .3, a[1] + u[1] * gap * (m + .5) + inward[1] * .3], q = rect(mid, u, gap * .5, .6); walls(emit, q, wall, wall + .9, S.masonry); cap(emit, q, wall + .9, S.masonry);}
+      }
     }
-    top(wall * (Math.min(L, W) >= 14 && fill >= .6 ? 1.3 : 1));
+    if (turrets) for (const [su, sv] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const t = clamp(Math.min(L, W) * .16, 2.5, 6), m = [box.c[0] + box.u[0] * su * (L - t) / 2 + box.v[0] * sv * (W - t) / 2, box.c[1] + box.u[1] * su * (L - t) / 2 + box.v[1] * sv * (W - t) / 2];
+      walls(emit, rect(m, box.u, t, t), wall, wall * 1.3, S.masonry); cap(emit, rect(m, box.u, t, t), wall * 1.3, S.masonry);
+    }
+    top(wall * (turrets ? 1.3 : 1));
     return true;
   }
   if (shape === 'pagoda') {

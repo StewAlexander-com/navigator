@@ -14,12 +14,13 @@ test('a landmark takes its shape from tags, then from a word in its name', () =>
   assert.equal(landmarkShape({building: 'yes', name: 'Castle Pavilion', tourism: 'attraction'}, 9000), null, 'too large for a name word');
   assert.equal(landmarkShape({man_made: 'obelisk'}, 9), 'obelisk');
   assert.equal(landmarkShape({building: 'yes', historic: 'castle'}, 3000), 'fort');
-  assert.equal(landmarkShape({building: 'yes', man_made: 'lighthouse'}, 60), 'tower');
+  assert.equal(landmarkShape({building: 'yes', man_made: 'lighthouse'}, 60), 'lighthouse');
+  assert.equal(landmarkShape({building: 'triumphal_arch'}, 900), 'arch'); assert.equal(landmarkShape({building: 'yes', historic: 'city_gate'}, 200), 'arch'); assert.equal(landmarkShape({building: 'bell_tower'}, 40), 'tower');
   assert.equal(landmarkShape({building: 'yes', historic: 'monument'}, 20), 'obelisk', 'a small untyped monument is a shaft');
   assert.equal(landmarkShape({building: 'yes', historic: 'monument'}, 150), 'pavilion');
   assert.equal(landmarkShape({building: 'yes', historic: 'monument'}, 2000), null, 'a large one stays a building');
   assert.equal(landmarkShape({building: 'house'}, 100), null);
-  assert.equal(shapeFromText('Faro de Punta'), 'tower'); assert.equal(shapeFromText('Office tower'), null);
+  assert.equal(shapeFromText('Faro de Punta'), 'lighthouse'); assert.equal(shapeFromText('Arc de Triomphe'), 'arch'); assert.equal(shapeFromText('Office tower'), null);
 });
 const entity = (classes, description, height) => ({claims: {P31: classes.map(id => ({mainsnak: {datavalue: {value: {id}}}})), ...(height ? {P2048: [{mainsnak: {datavalue: {value: {amount: '+' + height, unit: 'http://www.wikidata.org/entity/Q11573'}}}}]} : {})}, descriptions: {en: {value: description}}});
 test('a Wikidata entity gives a shape by class, then by description, and a height in metres', () => {

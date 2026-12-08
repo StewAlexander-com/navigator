@@ -374,7 +374,7 @@ worker.onmessage=({data})=>{
   locate();
   area.live=data.live;area.radius=data.radius;area.provider=data.provider;area.cached=!!data.cached;area.kinds=data.kinds||null;area.prior=!!data.prior;metrics.responseBytes=data.bytes;
   $('area-name').textContent=explore.active?explore.name:data.radius?'Live area around you':'Downtown Los Angeles';
-  area.context=data.context||null;worldLayer.setGround(area.context?.ground??0,area.context?.biome);const eyebrow=area.context?`${area.context.setting} · ${area.context.climate}`.toUpperCase():'EXPLORING';$('area-eyebrow').textContent=eyebrow;$('area-eyebrow').title=eyebrow;
+  area.context=data.context||null;worldLayer.setGround(area.context?.ground??0,area.context?.biome,area.context?.homes?.look??0);const eyebrow=area.context?`${area.context.setting} · ${area.context.climate}`.toUpperCase():'EXPLORING';$('area-eyebrow').textContent=eyebrow;$('area-eyebrow').title=eyebrow;
   $('data-state').textContent=`${data.live?'Live '+data.provider:'Bundled OSM'} · ${data.timestamp?data.timestamp.slice(0,10):data.radius?'this session':'fixed LA area'}${data.radius?` · ${data.radius*2} m square${data.cached?' · reused':''}`:''}`;
  }
  if(data.labels){labels.anchors=data.labels.anchors;labels.blockers=data.labels.blockers;labels.addresses=data.labels.addresses||null;labels.measured=data.labels.measured||null;labels.pose=null;}

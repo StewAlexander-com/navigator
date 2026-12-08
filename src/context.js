@@ -1,3 +1,4 @@
+import {homeStyle} from './home-style.js';
 // Area character from the OSM response itself, with no extra request: how built-up the square is around its centre,
 // the nearest mapped settlement, and the climate band from latitude. It fills in what OSM leaves open: the bare
 // ground (paving or earth), untagged building heights and styles, and the mix of illustrative trees. The climate (and
@@ -31,6 +32,6 @@ export function areaContext({footprints = [], places = [], lat = 0, lng = 0} = {
   else if (near?.kind === 'town' && ['village', 'rural'].includes(setting) && coverage >= .02) setting = 'suburb';
   else if (near?.kind === 'village' && setting === 'rural' && count >= 3) setting = 'village';
   const biome = climateAt([lng, lat]);
-  return {setting, climate: biome.label, biome, ground: biome.group === 'arid' ? Math.max(GROUND[setting], ARID_GROUND) : GROUND[setting], coverage: Math.round(coverage * 1000) / 1000, buildings: count, tall, place: near};
+  return {setting, climate: biome.label, biome, homes: homeStyle([lng, lat], biome), ground: biome.group === 'arid' ? Math.max(GROUND[setting], ARID_GROUND) : GROUND[setting], coverage: Math.round(coverage * 1000) / 1000, buildings: count, tall, place: near};
 }
 export const isCountryside = context => context?.setting === 'village' || context?.setting === 'rural';

@@ -107,9 +107,17 @@ void main(){
    else albedo=pick5(r1,vec3(.84,.80,.72),brick,vec3(.80,.70,.56),vec3(.71,.71,.72),cream);
    // Roofs do not take the wall paint: shingle or tile colours on homes, a membrane grey on everything else.
    if(roofFace)albedo=type>.5&&type<1.5?pick5(r2,vec3(.30,.30,.32),vec3(.40,.31,.26),vec3(.60,.38,.29),vec3(.36,.40,.46),vec3(.46,.46,.45)):mix(vec3(.58,.58,.57),vec3(.72,.71,.69),r2);
-   // Homes in the tropics (v0.1.65; homeLook 1): painted block walls in cement grey, white and pastels, under
-   // corrugated metal sheet in bare zinc, rust, red oxide, green or blue; not clapboard under shingles.
-   if(homeLook>.5&&type>.5&&type<1.5)albedo=roofFace?pick5(r2,vec3(.66,.68,.70),vec3(.56,.36,.27),vec3(.62,.25,.21),vec3(.26,.43,.34),vec3(.28,.41,.57)):(r1<.5?pick5(r1*2.,vec3(.75,.74,.71),vec3(.90,.89,.86),vec3(.90,.84,.62),vec3(.70,.82,.72),vec3(.67,.79,.87)):pick5(r1*2.-1.,vec3(.88,.72,.62),vec3(.82,.82,.80),vec3(.86,.78,.68),vec3(.92,.90,.82),vec3(.64,.66,.66)));
+   // What a house looks like depends on where it is (home-style.js; homeLook 0-6). 0 keeps the clapboard and shingle
+   // above; the rest swap the wall and roof palettes.
+   if(homeLook>.5&&type>.5&&type<1.5){
+    float w=r1,q=r2;
+    if(homeLook<1.5)albedo=roofFace?pick5(q,vec3(.66,.68,.70),vec3(.56,.36,.27),vec3(.62,.25,.21),vec3(.26,.43,.34),vec3(.28,.41,.57)):(w<.5?pick5(w*2.,vec3(.75,.74,.71),vec3(.90,.89,.86),vec3(.90,.84,.62),vec3(.70,.82,.72),vec3(.67,.79,.87)):pick5(w*2.-1.,vec3(.88,.72,.62),vec3(.82,.82,.80),vec3(.86,.78,.68),vec3(.92,.90,.82),vec3(.64,.66,.66)));
+    else if(homeLook<2.5)albedo=roofFace?pick5(q,vec3(.80,.74,.62),vec3(.84,.80,.72),vec3(.74,.64,.50),vec3(.78,.70,.58),vec3(.86,.82,.74)):pick5(w,vec3(.82,.72,.56),vec3(.90,.88,.82),vec3(.80,.62,.42),vec3(.72,.56,.43),vec3(.88,.80,.66));
+    else if(homeLook<3.5)albedo=roofFace?pick5(q,vec3(.70,.38,.26),vec3(.62,.33,.24),vec3(.74,.45,.30),vec3(.66,.36,.28),vec3(.58,.32,.25)):pick5(w,vec3(.93,.91,.86),vec3(.90,.84,.70),vec3(.86,.70,.45),vec3(.88,.72,.62),vec3(.92,.86,.62));
+    else if(homeLook<4.5)albedo=roofFace?pick5(q,vec3(.30,.32,.36),vec3(.60,.31,.24),vec3(.42,.30,.25),vec3(.25,.25,.27),vec3(.70,.42,.27)):pick5(w,vec3(.62,.36,.29),vec3(.78,.68,.50),vec3(.90,.89,.85),vec3(.74,.73,.70),vec3(.52,.38,.31));
+    else if(homeLook<5.5)albedo=roofFace?pick5(q,vec3(.26,.27,.30),vec3(.30,.36,.46),vec3(.18,.18,.20),vec3(.40,.30,.26),vec3(.22,.34,.30)):pick5(w,vec3(.90,.90,.88),vec3(.78,.78,.77),vec3(.84,.80,.70),vec3(.72,.64,.55),vec3(.88,.86,.80));
+    else albedo=roofFace?pick5(q,vec3(.20,.20,.22),vec3(.42,.22,.20),vec3(.38,.38,.40),vec3(.26,.28,.30),vec3(.30,.24,.22)):pick5(w,vec3(.55,.20,.16),vec3(.88,.74,.38),vec3(.92,.91,.88),vec3(.45,.55,.62),vec3(.40,.50,.40));
+   }
   }
   if(type>6.5)albedo=type<7.5?(n.z>.6?vec3(.33,.33,.31):vec3(.62,.61,.58)):type<8.5?vec3(.70,.69,.65):type<9.5?vec3(.80,.74,.63):type<10.5?vec3(.34,.37,.42):type<11.5?vec3(.70,.75,.74):type<12.5?vec3(.70,.72,.73):type<13.5?vec3(.30,.27,.26):type<14.5?vec3(.82,.82,.80):type<15.5?vec3(.52,.36,.26):type<16.5?vec3(.84,.78,.67):type<17.5?vec3(.68,.36,.25):vec3(.42,.38,.30);
   color=albedo*illumination;
@@ -119,7 +127,7 @@ void main(){
   // Homes get a darker roof (flat or gabled) so the roofline reads against pale walls.
   if(roofFace&&type>.5&&type<1.5&&varied<.5)color*=vec3(.60,.55,.52);
   // Corrugations on a tropical home's sheet roof.
-  if(homeLook>.5&&roofFace&&type>.5&&type<1.5)color*=1.-.11*step(.5,fract((local.x+local.y)/.45))*detail;
+  if(homeLook>.5&&homeLook<1.5&&roofFace&&type>.5&&type<1.5)color*=1.-.11*step(.5,fract((local.x+local.y)/.45))*detail;
   if(type<6.5&&abs(n.z)<.5&&detail>0.){
    float floorH=max(2.4,buildingStyle.y*.1);
    float bay=type<.5?4.8:type<1.5?3.8:type<2.5?3.2:type<3.5?4.2:type<4.5?2.8:type<5.5?6.:4.5;
@@ -148,7 +156,7 @@ void main(){
    // Home walls: faint horizontal siding lines; a front door in the first bay of the street-facing edge replaces its window.
    float door=0.;
    if(type>.5&&type<1.5){
-    color*=1.-.05*step(.5,fract(local.z/.3))*detail*(1.-homeLook);
+    color*=1.-.05*step(.5,fract(local.z/.3))*detail*(homeLook<.5||homeLook>5.5?1.:0.);
     if(flag>1.5){door=step(.32,cell.x)*step(cell.x,.62)*step(facade.x,bay)*step(local.z,2.1);window*=1.-door;frame*=1.-door;}
    }
    window*=detail;frame*=detail;door*=detail;
@@ -320,8 +328,8 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
     wayfindingState(){const s=wayfinding?.diagnostics();if(!s||!camera||!map)return s||null;const canvas=map.getCanvas();
       const at=(x,y,z)=>{const v=new THREE.Vector4(x,y,z,1).applyMatrix4(camera.projectionMatrix);return v.w>0?[(v.x/v.w+1)*canvas.clientWidth/2,(1-v.y/v.w)*canvas.clientHeight/2]:null;};
       s.screen=s.posts.map(p=>p.heights.map(z=>{const c=at(p.x,p.y,z),top=at(p.x,p.y,z+p.text/2),bottom=at(p.x,p.y,z-p.text/2);return c&&top&&bottom?{x:c[0],y:c[1],px:Math.abs(bottom[1]-top[1])}:null;}));return s;},
-    setGround(value,biome){groundTone.value=Math.max(0,Math.min(1,Number(value)||0));
-      if(biome){homeLook.value=biome.group==='tropical'?1:0;earthA.value.fromArray(biome.earth[0]);earthB.value.fromArray(biome.earth[1]);leafTint.value.fromArray(biome.leaf);}
+    setGround(value,biome,look=0){homeLook.value=look;groundTone.value=Math.max(0,Math.min(1,Number(value)||0));
+      if(biome){earthA.value.fromArray(biome.earth[0]);earthB.value.fromArray(biome.earth[1]);leafTint.value.fromArray(biome.leaf);}
       map?.triggerRepaint();},groundTone(){return groundTone.value;},
     // Raised bridge decks (structures.js) draw their own road; the flat strip along one is left out so it does not
     // show on the water or road below. Roads crossing under a deck are kept.

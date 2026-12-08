@@ -47,3 +47,19 @@ test('the overview shows few names: the street you are on first, then the neares
   for (const l of got) for (const z of MINI.avoid) assert.ok(Math.hypot(l.x - z.x, l.y - z.y) >= z.r, `${l.text} is clear of the scale and the N`);
   assert.ok(miniLabels(roads, {x: 0, y: 0}, {font: 9.6, first: 'Own Street', max: MINI.big.labels}).length > got.length, 'enlarged, more names fit');
 });
+import {parseWorld, buildGeometry} from '../src/world.js';
+test('v0.1.61: a landmark mapped as 3D parts keeps its parts, as stone and not as glazed walls', () => {
+  // The Arc de Triomphe: building=triumphal_arch with sixteen building:part ways. Its parts were drawn with office windows.
+  const lat = 48.8738, lon = 2.295, n = (id, dx, dy) => ({type: 'node', id, lat: lat + dy / 110574, lon: lon + dx / 73200});
+  const sq = (base, x0, y0, x1, y1) => [n(base, x0, y0), n(base + 1, x1, y0), n(base + 2, x1, y1), n(base + 3, x0, y1)];
+  const way = (id, base, tags) => ({type: 'way', id, nodes: [base, base + 1, base + 2, base + 3, base], tags});
+  const raw = {elements: [...sq(10, 0, 0, 45, 22), ...sq(20, 0, 0, 12, 22), ...sq(30, 33, 0, 45, 22), ...sq(40, 0, 0, 45, 22),
+    way(1, 10, {building: 'triumphal_arch', height: '50', name: 'Arc de Triomphe'}), way(2, 20, {'building:part': 'yes', height: '32'}), way(3, 30, {'building:part': 'yes', height: '32'}), way(4, 40, {'building:part': 'yes', height: '50', min_height: '32'}),
+    n(90, -80, -60), n(91, 80, -60), {type: 'way', id: 9, nodes: [90, 91], tags: {highway: 'primary', name: 'Place'}}]};
+  const world = parseWorld(raw, [lon, lat]), arc = world.buildings.find(b => b.name === 'Arc de Triomphe');
+  assert.equal(arc.style.shape, 'arch'); assert.equal(arc.style.surface, 41); assert.equal(arc.hasParts, true); assert.equal(world.parts.length, 3);
+  const g = buildGeometry(world), codes = new Set([...g.style].filter((_, i) => i % 2 === 0));
+  assert.deepEqual([...codes], [41], 'every wall and roof of its parts is plain masonry');
+  assert.equal(buildingStyleOf({building: 'church'}).surface, 34); assert.equal(buildingStyleOf({building: 'warehouse'}).surface, undefined); assert.equal(buildingStyleOf({building: 'house'}).surface, undefined);
+});
+import {buildingStyle as buildingStyleOf} from '../src/building-style.js';

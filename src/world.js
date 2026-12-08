@@ -251,7 +251,8 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
   function walls(b, rings, z0, z1, front = true) {
     for(const ring of rings) for(let i=0;i<ring.length;i++) {
       // +8 marks the street-facing shopfront edge, +16 a home's street-facing door edge; both leave the style kind in the low bits.
-      code=(b.style?.kind||0)+(front&&rings===b.rings&&ring===rings[0]&&i===b.frontEdge?(b.style?.storefront?8:16):0);
+      // A landmark drawn as plain walls (its 3D parts, or an outline its massing does not suit) is stone, not glazing.
+      code=b.style?.surface||((b.style?.kind||0)+(front&&rings===b.rings&&ring===rings[0]&&i===b.frontEdge?(b.style?.storefront?8:16):0));
       const a = ring[i], b2 = ring[(i+1)%ring.length], dx=b2[0]-a[0], dy=b2[1]-a[1], l=Math.hypot(dx,dy);
       if(l<0.01) continue;
       const n=[dy/l,-dx/l,0], p=[...a,z0], q=[...b2,z0], r=[...b2,z1], s=[...a,z1];
@@ -356,7 +357,7 @@ export function buildImpostors(world, budget = {vertices: 3000, buildings: Infin
   for (const b of outlines) {
     reserveBox -= DETAIL.box;
     if (count >= budget.buildings || pos.length / 3 + DETAIL.box > budget.vertices) break;
-    code = b.style?.kind || 0; tone = b.variant || 0;
+    code = b.style?.surface || b.style?.kind || 0; tone = b.variant || 0;
     if (pos.length / 3 + 2 * DETAIL.box + reserveBox > budget.vertices) {const [a, c, d, e] = b.bounds; prism([[a,c],[d,c],[d,e],[a,e]], [[0,1,2],[0,2,3]], 0, b.height); fallback++; count++; continue;}
     // Spires, domes and minarets are skyline shapes too: shaped buildings keep their massing, at fewer segments.
     if (b.style?.shape && pos.length / 3 + 700 <= budget.vertices && emitShaped(b, emit, 8)) {count++; continue;}

@@ -54,3 +54,9 @@ export async function enrichLandmarks(buildings, fetcher = fetch) {
   }
   return changed;
 }
+// The wall surface (structures.js SURFACE codes) for a landmark drawn as plain extrusions, not as its type's massing
+// (v0.1.61): one mapped in 3D as `building:part`s, like the Arc de Triomphe, or one whose outline the massing does
+// not suit. Its parts are the truer shape, so they are kept, but as stone, not as glazed office walls.
+// Sheds, barns and tanks keep their ordinary walls.
+const WALLS = {church: 34, lighthouse: 39, pagoda: 40, industrial: null, barn: null, silo: null, tank: null};
+export const landmarkSurface = shape => !shape ? null : shape in WALLS ? WALLS[shape] : 41;

@@ -116,3 +116,15 @@ test('rectangular homes get a gable roof within the vertex estimate; other footp
  const all=buildGeometry(many,160,100);assert.equal(all.count,160);assert.ok(all.position.length/3<=160*42&&all.position.length/3<LIMITS.vertices/10);
  const m=mebane();const mg=buildGeometry(m,0,0);assert.ok(mg.position.every(Number.isFinite));assert.ok(mg.position.length/3<LIMITS.vertices);
 });
+test('v0.1.65: a house-sized building=residential is a house, and houses in the tropics are low', async () => {
+  const {height} = await import('../src/world.js');
+  // Rowena Village, Cebu: twenty building=residential of 50 to 245 m², no levels. Drawn as 12 to 15 m apartment blocks.
+  const small = buildingStyle({building: 'residential'}, {area: 79, heightDefault: true}); assert.equal(small.kind, 1); assert.equal(small.evidence, 'footprint inference');
+  assert.equal(buildingStyle({building: 'residential'}, {area: 600, heightDefault: true}).kind, 2, 'a large one is still flats');
+  assert.equal(buildingStyle({building: 'residential', 'building:levels': '4'}, {area: 120, heightDefault: false}).kind, 2, 'stated storeys win');
+  assert.equal(buildingStyle({building: 'apartments'}, {area: 120, heightDefault: true}).kind, 2);
+  assert.equal(height({building: 'residential'}, {area: 79}), 6.5); assert.equal(height({building: 'residential'}, {area: 600}), 12);
+  assert.equal(height({building: 'residential'}, {area: 79, lowRise: true}), 3.4, 'one storey in the tropics'); assert.equal(height({building: 'residential'}, {area: 200, lowRise: true}), 6.2);
+  assert.equal(height({building: 'yes'}, {area: 90, residential: true, lowRise: true}), 3.4); assert.equal(height({building: 'house'}, {area: 90, lowRise: true}), 3.4); assert.equal(height({building: 'house'}, {area: 90}), 7);
+  assert.ok(Math.abs(height({building: 'residential', 'building:levels': '3'}, {area: 79, lowRise: true}) - 9.6) < 1e-9, 'stated storeys win');
+});

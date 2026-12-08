@@ -60,7 +60,7 @@ void main(){float d=distance(local.xy,eye);if(d>radius)discard;float a=(1.-smoot
 // Analytic material cues: no textures, shadow maps, reflection targets or extra passes.
 // The afternoon light is art direction, independent of the measured compass/sun check.
 const fragmentShader = `precision highp float;
-uniform vec2 eye; uniform float radius; uniform float fogRadius; uniform vec2 fade; uniform float kind; uniform float ground; uniform vec3 earthA; uniform vec3 earthB; uniform vec3 leafTint;
+uniform vec2 eye; uniform float radius; uniform float fogRadius; uniform vec2 fade; uniform float kind; uniform float ground; uniform vec3 earthA; uniform vec3 earthB; uniform vec3 leafTint; uniform float homeLook;
 varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
 vec3 pick5(float t,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e){return t<.2?a:t<.4?b:t<.6?c:t<.8?d:e;}
 float grain(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -107,6 +107,9 @@ void main(){
    else albedo=pick5(r1,vec3(.84,.80,.72),brick,vec3(.80,.70,.56),vec3(.71,.71,.72),cream);
    // Roofs do not take the wall paint: shingle or tile colours on homes, a membrane grey on everything else.
    if(roofFace)albedo=type>.5&&type<1.5?pick5(r2,vec3(.30,.30,.32),vec3(.40,.31,.26),vec3(.60,.38,.29),vec3(.36,.40,.46),vec3(.46,.46,.45)):mix(vec3(.58,.58,.57),vec3(.72,.71,.69),r2);
+   // Homes in the tropics (v0.1.65; homeLook 1): painted block walls in cement grey, white and pastels, under
+   // corrugated metal sheet in bare zinc, rust, red oxide, green or blue; not clapboard under shingles.
+   if(homeLook>.5&&type>.5&&type<1.5)albedo=roofFace?pick5(r2,vec3(.66,.68,.70),vec3(.56,.36,.27),vec3(.62,.25,.21),vec3(.26,.43,.34),vec3(.28,.41,.57)):(r1<.5?pick5(r1*2.,vec3(.75,.74,.71),vec3(.90,.89,.86),vec3(.90,.84,.62),vec3(.70,.82,.72),vec3(.67,.79,.87)):pick5(r1*2.-1.,vec3(.88,.72,.62),vec3(.82,.82,.80),vec3(.86,.78,.68),vec3(.92,.90,.82),vec3(.64,.66,.66)));
   }
   if(type>6.5)albedo=type<7.5?(n.z>.6?vec3(.33,.33,.31):vec3(.62,.61,.58)):type<8.5?vec3(.70,.69,.65):type<9.5?vec3(.80,.74,.63):type<10.5?vec3(.34,.37,.42):type<11.5?vec3(.70,.75,.74):type<12.5?vec3(.70,.72,.73):type<13.5?vec3(.30,.27,.26):type<14.5?vec3(.82,.82,.80):type<15.5?vec3(.52,.36,.26):type<16.5?vec3(.84,.78,.67):type<17.5?vec3(.68,.36,.25):vec3(.42,.38,.30);
   color=albedo*illumination;
@@ -115,6 +118,8 @@ void main(){
   color*=mix(.72,1.,smoothstep(0.,5.,local.z));
   // Homes get a darker roof (flat or gabled) so the roofline reads against pale walls.
   if(roofFace&&type>.5&&type<1.5&&varied<.5)color*=vec3(.60,.55,.52);
+  // Corrugations on a tropical home's sheet roof.
+  if(homeLook>.5&&roofFace&&type>.5&&type<1.5)color*=1.-.11*step(.5,fract((local.x+local.y)/.45))*detail;
   if(type<6.5&&abs(n.z)<.5&&detail>0.){
    float floorH=max(2.4,buildingStyle.y*.1);
    float bay=type<.5?4.8:type<1.5?3.8:type<2.5?3.2:type<3.5?4.2:type<4.5?2.8:type<5.5?6.:4.5;
@@ -143,7 +148,7 @@ void main(){
    // Home walls: faint horizontal siding lines; a front door in the first bay of the street-facing edge replaces its window.
    float door=0.;
    if(type>.5&&type<1.5){
-    color*=1.-.05*step(.5,fract(local.z/.3))*detail;
+    color*=1.-.05*step(.5,fract(local.z/.3))*detail*(1.-homeLook);
     if(flag>1.5){door=step(.32,cell.x)*step(cell.x,.62)*step(facade.x,bay)*step(local.z,2.1);window*=1.-door;frame*=1.-door;}
    }
    window*=detail;frame*=detail;door*=detail;
@@ -280,9 +285,9 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
   const fade=new THREE.Vector2(...LOD.fade);
   // Shared uniforms from the area context (context.js): 0 city paving … 1 countryside earth, and the climate's earth
   // tones and foliage tint (climate.js).
-  const groundTone={value:0},earthA={value:new THREE.Vector3(.40,.47,.26)},earthB={value:new THREE.Vector3(.52,.46,.31)},leafTint={value:new THREE.Vector3(1,1,1)};
+  const homeLook={value:0},groundTone={value:0},earthA={value:new THREE.Vector3(.40,.47,.26)},earthB={value:new THREE.Vector3(.52,.46,.31)},leafTint={value:new THREE.Vector3(1,1,1)};
   // Materials: 0 buildings, 1 ground, 2 roads (180 m), 3 silhouettes, 4 surfaces (road shader, far radius), 5 trees.
-  const materials=[0,1,2,3,2,4].map((kind,i)=>new THREE.ShaderMaterial({vertexShader:kind===4?treeVertexShader:vertexShader,fragmentShader,uniforms:{eye:{value:eye},radius:{value:i===2?LIMITS.radius:i===5?TREES.radius:LOD.far},fogRadius:{value:LOD.far},fade:{value:fade},kind:{value:kind},ground:groundTone,earthA,earthB,leafTint},side:kind===4?THREE.FrontSide:THREE.DoubleSide,defaultAttributeValues:{style:[0,32],shape:[0],tone:[0]}}));
+  const materials=[0,1,2,3,2,4].map((kind,i)=>new THREE.ShaderMaterial({vertexShader:kind===4?treeVertexShader:vertexShader,fragmentShader,uniforms:{eye:{value:eye},radius:{value:i===2?LIMITS.radius:i===5?TREES.radius:LOD.far},fogRadius:{value:LOD.far},fade:{value:fade},kind:{value:kind},ground:groundTone,earthA,earthB,leafTint,homeLook},side:kind===4?THREE.FrontSide:THREE.DoubleSide,defaultAttributeValues:{style:[0,32],shape:[0],tone:[0]}}));
   // Flat layers (ground, surfaces, roads) are drawn first, in order, without depth: painter's order replaces the
   // millimetre z offsets that flickered at distance. Buildings, trees and the chevron then depth-test normally over them.
   for(const i of [1,2,4]){materials[i].depthTest=false;materials[i].depthWrite=false;}
@@ -316,7 +321,7 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
       const at=(x,y,z)=>{const v=new THREE.Vector4(x,y,z,1).applyMatrix4(camera.projectionMatrix);return v.w>0?[(v.x/v.w+1)*canvas.clientWidth/2,(1-v.y/v.w)*canvas.clientHeight/2]:null;};
       s.screen=s.posts.map(p=>p.heights.map(z=>{const c=at(p.x,p.y,z),top=at(p.x,p.y,z+p.text/2),bottom=at(p.x,p.y,z-p.text/2);return c&&top&&bottom?{x:c[0],y:c[1],px:Math.abs(bottom[1]-top[1])}:null;}));return s;},
     setGround(value,biome){groundTone.value=Math.max(0,Math.min(1,Number(value)||0));
-      if(biome){earthA.value.fromArray(biome.earth[0]);earthB.value.fromArray(biome.earth[1]);leafTint.value.fromArray(biome.leaf);}
+      if(biome){homeLook.value=biome.group==='tropical'?1:0;earthA.value.fromArray(biome.earth[0]);earthB.value.fromArray(biome.earth[1]);leafTint.value.fromArray(biome.leaf);}
       map?.triggerRepaint();},groundTone(){return groundTone.value;},
     // Raised bridge decks (structures.js) draw their own road; the flat strip along one is left out so it does not
     // show on the water or road below. Roads crossing under a deck are kept.

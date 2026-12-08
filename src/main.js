@@ -379,7 +379,7 @@ worker.onmessage=({data})=>{
  }
  if(data.labels){labels.anchors=data.labels.anchors;labels.blockers=data.labels.blockers;labels.addresses=data.labels.addresses||null;labels.measured=data.labels.measured||null;labels.pose=null;}
  if(data.bridges){bridges=data.bridges;worldLayer.setBridges(bridges);player.deck=null;}
- if(data.roads){follow.off=false;baseRoads=data.roads;roads=cacheRoads?.length?cacheRoads:baseRoads;worldLayer.setRoads(roads);}
+ if(data.roads){baseRoads=data.roads;roads=cacheRoads?.length?cacheRoads:baseRoads;worldLayer.setRoads(roads);}
  if(explore.arrive&&data.roads){explore.arrive=false;const start=roadStart(baseRoads,player,{face:true});if(start?.moved){Object.assign(player,{x:start.x,y:start.y,heading:start.heading,deck:null});camera();}}
  if(data.bridges)camera();
  if(data.geometry)worldLayer.setBuildings({...data.geometry,far:data.far});if(data.geometry||data.far)updateDetail(data.geometry,data.far);if(data.extras){worldLayer.setSurfaces(data.extras.surfaces);worldLayer.setTrees(data.extras.trees);metrics.extras={areas:data.extras.areaCount,trees:data.extras.treeCount,mapped:data.extras.mappedTrees};}metrics.stream=data.stream;lastBuild=[data.x,data.y];lastStreamHeading=data.heading;
@@ -505,6 +505,8 @@ function loop(now){frameId=0;if(!ready||document.hidden)return;const dt=Math.min
  if(keys.size||!settled)frameId=requestAnimationFrame(loop);else{metrics.fps=null;updateUI();drawMini();}
 }
 let moveHeld=0;
+// `off` is never reset by a map update: road data is re-sent as you move, and resetting it there (v0.1.62) cancelled
+// "Yes, go off road" on the next step. Stepping onto a road is what ends it, in any area.
 const follow={off:false,back:null};
 $('offroad-yes').onclick=()=>{follow.off=true;follow.back=null;$('offroad-dialog').close();notice('Off road. Step back onto any road to follow it again.',4000);start();};
 $('offroad-no').onclick=()=>{const b=follow.back;follow.back=null;$('offroad-dialog').close();if(b){Object.assign(player,{x:b.x,y:b.y,heading:b.heading});camera();updateUI();drawMini();}start();};

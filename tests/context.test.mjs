@@ -46,7 +46,8 @@ test('countryside: untagged footprints are low homes or sheds, not 12 m glazed b
   assert.equal(height({building: 'yes'}, {area: 90}), 12);
   assert.equal(height({building: 'hut'}), 3.5);
   assert.equal(height({building: 'residential'}, {area: 90, countryside: true}), 4, 'a mapped village house tagged residential');
-  assert.equal(height({building: 'residential'}, {area: 90}), 12);
+  assert.equal(height({building: 'residential'}, {area: 90}), 6.5);   // v0.1.65: a house-sized residential building is a house anywhere
+  assert.equal(height({building: 'residential'}, {area: 900}), 12);
   assert.equal(buildingStyle({building: 'yes'}, {area: 90, heightDefault: true, countryside: true}).kind, 1);
   assert.equal(buildingStyle({building: 'yes'}, {area: 900, heightDefault: true, countryside: true}).kind, 5);
   assert.equal(buildingStyle({building: 'yes', shop: 'convenience'}, {area: 90, heightDefault: true, countryside: true}).kind, 3);

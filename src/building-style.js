@@ -24,6 +24,10 @@ export function buildingStyle(tags,{landuse=null,height=12,area=0,heightDefault=
  else if(utility.has(b))kind=5;
  else if(civic.has(b))kind=6;
  if(kind)evidence='building tag';
+ // `building=residential` says someone lives there, not that it is a block of flats. With a house-sized footprint
+ // and no storeys or height stated it is a house (v0.1.65): the twenty in Rowena Village, Cebu, are 50 to 245 m²
+ // and were drawn as four-storey apartment blocks.
+ if(b==='residential'&&area>0&&area<=250&&heightDefault&&!tags['building:levels']&&!tags['building:flats']){kind=1;evidence='footprint inference';}
  // A shop in apartments does not turn the upper floors into an office or shop.
  if(!kind){
   if(uses.includes('residential')||uses.includes('apartments'))kind=2;

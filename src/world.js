@@ -70,15 +70,20 @@ export const hasHeightTag = tags => Number.isFinite(parseFloat(String(tags.heigh
 // residential context, where two storeys (6.5 m) is the honest guess; house-like types and outbuildings have their own.
 // In the countryside or a town (context.js) an untagged generic footprint is one storey (4 m) up to 120 m², otherwise
 // 6.5 m: a small town's main street is not a row of 12 m blocks, and its taller buildings usually carry levels tags.
-export function height(tags, {residential = false, area = Infinity, countryside = false} = {}) {
+// `lowRise`: the square is in the tropics, where an ordinary house is one storey (two when its footprint is large).
+export function height(tags, {residential = false, area = Infinity, countryside = false, lowRise = false} = {}) {
   const raw = String(tags.height || '');
   const explicit = parseFloat(raw) * (/ft|feet|'/.test(raw) ? 0.3048 : 1);
   const levels = parseFloat(tags['building:levels']);
   const fallback = {house: 7, detached: 7, semidetached_house: 7, terrace: 7, bungalow: 4, cabin: 4, hut: 3.5, stilt_house: 5, static_caravan: 3, garage: 3, garages: 3, shed: 3, carport: 3, kiosk: 3, greenhouse: 3.5, farm_auxiliary: 5, barn: 7, stable: 5, cowshed: 5, sty: 3, farm: 7, residential: 12, apartments: 18, commercial: 24, industrial: 9, office: 30};
   const generic = ['yes', 'building', undefined].includes(tags.building);
-  const rural = countryside && (generic || (tags.building === 'residential' && area <= 300)) ? (area <= 120 ? 4 : 6.5) : null;
-  const small = residential && area <= 250 && generic ? 6.5 : null;
-  return Math.min(180, Math.max(3, Number.isFinite(explicit) ? explicit : Number.isFinite(levels) ? levels * 3.2 : rural || fallback[tags.building] || small || 12));
+  const low = lowRise ? (area <= 150 ? 3.4 : 6.2) : null;
+  const rural = countryside && (generic || (tags.building === 'residential' && area <= 300)) ? (low ?? (area <= 120 ? 4 : 6.5)) : null;
+  const small = residential && area <= 250 && generic ? (low ?? 6.5) : null;
+  // A house-sized `building=residential` is a house (building-style.js), at a house's height, not 12 m.
+  const smallHome = tags.building === 'residential' && area <= 250 ? (low ?? 6.5) : null;
+  const typed = lowRise && ['house', 'detached', 'semidetached_house', 'bungalow', 'hut', 'cabin'].includes(tags.building) ? low : null;
+  return Math.min(180, Math.max(3, Number.isFinite(explicit) ? explicit : Number.isFinite(levels) ? levels * 3.2 : rural || typed || smallHome || fallback[tags.building] || small || 12));
 }
 // True when OSM tags carry more than a name (address, type, levels, dates…); read by the building pills' ⓘ button.
 const INFO_TAGS=['addr:housenumber','addr:housename','addr:street','addr:block','addr:block_number','building:levels','height','start_date','architect','operator','website','wikipedia','wikidata','description','amenity','shop','office','tourism','heritage','opening_hours','building:use'];
@@ -175,7 +180,7 @@ export function parseWorld(raw, origin = ORIGIN) {
   for (const {f,rings,bounds,area} of footprints) {
     const landuse=contextLanduse(zones,bounds),nearRoad=landuse?null:nearestRoadClass(bounds,roads);
     const residential=landuse==='residential'||(!landuse&&prior&&residentialRoads.has(nearRoad));
-    const h0=height(f.properties,{residential,area,countryside:countryside||context.setting==='town'}),heightDefault=!hasHeightTag(f.properties),h=heightDefault?variedHeight(h0,f.id):h0;
+    const h0=height(f.properties,{residential,area,countryside:countryside||context.setting==='town',lowRise:context.biome?.group==='tropical'}),heightDefault=!hasHeightTag(f.properties),h=heightDefault?variedHeight(h0,f.id):h0;
     const addr=buildingAddress(f.properties),what=describeTags(f.properties);
     buildings.push({rings,bounds,height:h,variant:variantOf(f.id),...(addr?{addr}:{}),...(what?{what}:{}),roof:roofOf(f.properties,h),...(flatHomes&&!f.properties['roof:shape']?{flat:true}:{}),.../^Q\d{1,12}$/.test(f.properties.wikidata||'')?{wikidata:f.properties.wikidata}:{},area:Math.round(area),...(heightDefault?{heightDefault:true}:{}),id:f.id,name:String(f.properties.name||'').slice(0,80),info:hasInfoTags(f.properties),kind:placeKind(f.properties),style:buildingStyle(f.properties,{height:h0,area,landuse,heightDefault,nearRoad,prior,countryside})});
   }

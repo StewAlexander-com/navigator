@@ -474,7 +474,9 @@ function loop(now){frameId=0;if(!ready||document.hidden)return;const dt=Math.min
  if(sensorCompass)player.chevronHeading=smoothHeading(player.chevronHeading??player.heading,targetHeading,dt);else player.chevronHeading=null;
  if(compass)player.heading=smoothHeading(player.heading,targetHeading,dt);
  else player.heading+=(Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')))*65*dt;
- player.pitch=Math.max(-20,Math.min(4,player.pitch+(Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown')))*25*dt));
+ // v0.1.64: the up and down arrows walk (they used to tilt the view, so on a road "up" did nothing useful). Tilting
+ // is a drag, or Page Up / Page Down.
+ player.pitch=Math.max(-20,Math.min(4,player.pitch+(Number(keys.has('PageUp'))-Number(keys.has('PageDown')))*25*dt));
  let settled=true;
  if(live){
   if(gps.target){
@@ -486,7 +488,7 @@ function loop(now){frameId=0;if(!ready||document.hidden)return;const dt=Math.min
   if(compass&&Math.abs(headingDelta(player.heading,targetHeading))>SENSORS.idleHeading)settled=false;
   if(sensorCompass&&Math.abs(headingDelta(player.chevronHeading,targetHeading))>SENSORS.idleHeading)settled=false;
  }else{
-  let f=Number(keys.has('KeyW'))-Number(keys.has('KeyS')),s=Number(keys.has('KeyD'))-Number(keys.has('KeyA'));const length=Math.hypot(f,s);if(length>1){f/=length;s/=length;}
+  let f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown')),s=Number(keys.has('KeyD'))-Number(keys.has('KeyA'));const length=Math.hypot(f,s);if(length>1){f/=length;s/=length;}
   moveHeld=f||s?moveHeld+dt:0;const v=moveSpeed(moveHeld);player.speed=f||s?v:0;
   const h=player.heading*Math.PI/180,nx=player.x+(Math.sin(h)*f+Math.cos(h)*s)*v*dt,ny=player.y+(Math.cos(h)*f-Math.sin(h)*s)*v*dt;
   const oldX=player.x,oldY=player.y;
@@ -514,7 +516,7 @@ $('offroad-no').onclick=()=>{const b=follow.back;follow.back=null;$('offroad-dia
 $('offroad-dialog').addEventListener('cancel',e=>{e.preventDefault();$('offroad-no').click();});
 function start(){if(!frameId&&ready){lastTime=performance.now();frameId=requestAnimationFrame(loop);}}
 function stop(){moveHeld=0;if(drag){const id=drag.id;drag=null;if($('map').hasPointerCapture(id))$('map').releasePointerCapture(id);}keys.clear();if(frameId)cancelAnimationFrame(frameId);frameId=0;document.querySelectorAll('.controls button').forEach(b=>b.classList.remove('active'));metrics.fps=null;}
-const supported=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown']);
+const supported=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown']);
 addEventListener('keydown',e=>{if(!supported.has(e.code)||$('guide').open||$('place-dialog').open||$('edge-dialog').open||$('offroad-dialog').open||$('gps-dialog').open||$('sun-dialog').open||e.metaKey||e.ctrlKey||e.altKey)return;e.preventDefault();keys.add(e.code);start();});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',stop);addEventListener('focus',start);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();positioning.pause();roadWorker?.postMessage({type:'pause'});}else{positioning.resume();if(roadCacheEnabled&&!roadHold)roadWorker?.postMessage({type:'resume'});start();}});
 // Long-press on a hold button (or the 3D view) must not open the context menu, start a selection, or fire a click on

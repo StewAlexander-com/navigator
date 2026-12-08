@@ -54,3 +54,20 @@ export async function enrichLandmarks(buildings, fetcher = fetch) {
   }
   return changed;
 }
+// The wall surface (structures.js SURFACE codes) for a landmark drawn as plain extrusions, not as its type's massing
+// (v0.1.61): one mapped in 3D as `building:part`s, like the Arc de Triomphe, or one whose outline the massing does
+// not suit. Its parts are the truer shape, so they are kept, but as stone, not as glazed office walls.
+// Sheds, barns and tanks keep their ordinary walls.
+const WALLS = {church: 34, lighthouse: 39, pagoda: 40, industrial: null, barn: null, silo: null, tank: null};
+export const landmarkSurface = shape => !shape ? null : shape in WALLS ? WALLS[shape] : 41;
+// The surface a stated material calls for (v0.1.61), or null: `building:material`, `material` or `roof:material`.
+// Used for 3D parts (the Eiffel Tower's are steel, the Lincoln Memorial's columns marble) and for roofs.
+export function materialSurface(value) {
+  const m = String(value || '').toLowerCase();
+  if (!m) return null;
+  if (/glass/.test(m)) return 36;
+  if (/copper/.test(m)) return 36;
+  if (/steel|iron|metal/.test(m)) return 43;
+  if (/marble|stone|granite|limestone|sandstone|travertine|concrete|brick|masonry/.test(m)) return 41;
+  return null;
+}

@@ -87,7 +87,7 @@ void main(){
   vec3 illumination=vec3(.65,.69,.75)+vec3(.38,.31,.20)*light;
   // Style codes below 32: the low three bits are the style kind, 8 marks a street-facing shopfront edge, 16 a home's
   // street-facing door edge. From 32 (structures.js): 7 bridge deck, 8 concrete, 9 stone, 10 slate, 11 dome, 12 metal
-  // roof, 13 roof tile, 14 tank metal, 15 timber, 16 plain masonry (coursed, no windows), 17 terracotta roof tile.
+  // roof, 13 roof tile, 14 tank metal, 15 timber, 16 plain masonry (coursed, no windows), 17 terracotta roof tile, 18 painted ironwork (lattice).
   float type=buildingStyle.x>31.5?buildingStyle.x-25.:mod(buildingStyle.x,8.);
   float flag=buildingStyle.x>31.5?0.:floor(buildingStyle.x/8.+.001);
   vec3 albedo=vec3(.83,.84,.85);
@@ -108,7 +108,7 @@ void main(){
    // Roofs do not take the wall paint: shingle or tile colours on homes, a membrane grey on everything else.
    if(roofFace)albedo=type>.5&&type<1.5?pick5(r2,vec3(.30,.30,.32),vec3(.40,.31,.26),vec3(.60,.38,.29),vec3(.36,.40,.46),vec3(.46,.46,.45)):mix(vec3(.58,.58,.57),vec3(.72,.71,.69),r2);
   }
-  if(type>6.5)albedo=type<7.5?(n.z>.6?vec3(.33,.33,.31):vec3(.62,.61,.58)):type<8.5?vec3(.70,.69,.65):type<9.5?vec3(.80,.74,.63):type<10.5?vec3(.34,.37,.42):type<11.5?vec3(.70,.75,.74):type<12.5?vec3(.70,.72,.73):type<13.5?vec3(.30,.27,.26):type<14.5?vec3(.82,.82,.80):type<15.5?vec3(.52,.36,.26):type<16.5?vec3(.84,.78,.67):vec3(.68,.36,.25);
+  if(type>6.5)albedo=type<7.5?(n.z>.6?vec3(.33,.33,.31):vec3(.62,.61,.58)):type<8.5?vec3(.70,.69,.65):type<9.5?vec3(.80,.74,.63):type<10.5?vec3(.34,.37,.42):type<11.5?vec3(.70,.75,.74):type<12.5?vec3(.70,.72,.73):type<13.5?vec3(.30,.27,.26):type<14.5?vec3(.82,.82,.80):type<15.5?vec3(.52,.36,.26):type<16.5?vec3(.84,.78,.67):type<17.5?vec3(.68,.36,.25):vec3(.42,.38,.30);
   color=albedo*illumination;
   float stoneHighlight=pow(max(dot(n,normalize(sun+view)),0.),20.)*light;
   color+=vec3(.16,.14,.10)*stoneHighlight;
@@ -187,11 +187,13 @@ void main(){
     float lancet=step(x,w)*arch*step(2.2,z)*step(z,top)*step(1.,local.z);
     color=mix(color,mix(vec3(.13,.15,.22),vec3(.36,.29,.20),.35*grain(floor(local.xy*3.)))*illumination*.85,lancet*detail);
    }
-   else if((type>9.5&&type<10.5)||(type>12.5&&type<13.5)||type>16.5)color*=1.-.12*step(.75,fract(local.z/(type<10.5?.35:.3)))*detail;
+   else if((type>9.5&&type<10.5)||(type>12.5&&type<13.5)||(type>16.5&&type<17.5))color*=1.-.12*step(.75,fract(local.z/(type<10.5?.35:.3)))*detail;
    else if(type>11.5&&type<12.5)color*=1.-.08*step(.8,fract((local.x+local.y)/.7))*detail;
    else if(type>13.5&&type<14.5&&abs(n.z)<.5)color*=1.-.08*step(.9,fract(facade.x/1.2))*detail;
    // Timber: dark posts every 2.2 m, a tie beam at 2.6 m, and shaded lattice panels between.
-   else if(type>15.5&&abs(n.z)<.5)color*=1.-.05*step(.92,fract(local.z/.45))*detail;
+   else if(type>15.5&&type<16.5&&abs(n.z)<.5)color*=1.-.05*step(.92,fract(local.z/.45))*detail;
+   // Ironwork: crossed diagonal braces and a girder line every 6 m.
+   else if(type>17.5&&abs(n.z)<.5)color*=1.-.22*max(max(step(.82,fract((facade.x+local.z)/2.4)),step(.82,fract((facade.x-local.z)/2.4))),step(.93,fract(local.z/6.)))*detail;
    else if(type>14.5&&type<15.5&&abs(n.z)<.5){float post=step(.86,fract(facade.x/2.2)),beam=step(2.45,local.z)*step(local.z,2.75);
     color=mix(color*(.82+.1*step(.5,fract(local.z/.5))),vec3(.24,.16,.12)*illumination,max(post,beam)*detail);}
   }

@@ -1,5 +1,5 @@
 // Compact visual cues, not a claim about surveyed façades or current occupancy.
-import {landmarkShape} from './landmarks.js';
+import {landmarkShape,landmarkSurface} from './landmarks.js';
 export const BUILDING_STYLES=['neutral','home','apartments','storefront','office','utility','civic'];
 const homes=new Set(['house','detached','semidetached_house','terrace','bungalow','cabin','farm','hut','stilt_house','static_caravan','houseboat']);
 const homesMany=new Set(['apartments','residential','dormitory','hotel']);
@@ -55,7 +55,7 @@ export function buildingStyle(tags,{landuse=null,height=12,area=0,heightDefault=
  // `open`: nothing says what this is (a bare building=yes with no shop, office or amenity), so a later measurement
  // may decide it (measured.js).
  const open=!kind&&['yes','building'].includes(b)&&!shop&&!present(tags.office)&&!tags.amenity&&!tags.tourism;
- return {kind,evidence,storefront:kind===3||(shop&&[0,1,2,4].includes(kind)),floorHeight,...(open?{open:true}:{}),...(shape?{shape,tagged:!heightDefault,...(tags.material==='wood'?{stone:false}:{})}:{})};
+ return {kind,evidence,storefront:kind===3||(shop&&[0,1,2,4].includes(kind)),floorHeight,...(open?{open:true}:{}),...(shape?{shape,...(landmarkSurface(shape)?{surface:landmarkSurface(shape)}:{}),tagged:!heightDefault,...(tags.material==='wood'?{stone:false}:{})}:{})};
 }
 // Landmark massing (structures.js) from the building type, or from a place of worship's religion on a generic
 // footprint. Hindu and Jain temples are towers of a different form, so they keep the ordinary extrusion.

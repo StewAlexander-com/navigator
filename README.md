@@ -100,6 +100,19 @@ Browser check of v0.1.60. The Washington Monument (`man_made=obelisk`, 169 m) is
 
 The parts are the truer shape (they include the real opening, as parts that start 18 m up), so they are kept. What changes is the surface: a building with a landmark type carries a wall surface (plain masonry; church stone for churches; white for lighthouses; timber for pagodas), used wherever it is drawn as plain extrusions: its 3D parts, a footprint the massing does not suit, and the far silhouettes. Sheds, barns and tanks are unchanged.
 
+**Six named landmarks, by what their map data says.** None is special-cased; each fix is a rule about the data.
+
+| Landmark | What OpenStreetMap has | What was wrong | Rule now |
+|---|---|---|---|
+| Louvre pyramid | `height=21.65`, `roof:height=21.65`, pyramidal, glass | roof capped at 60 % of the height: a pyramid on a windowed block | a stated roof height is used whole; a building that is all roof is a pyramid from the ground, in its roof material (glass) |
+| Pyramids of Giza | `height=138.8`, `roof:height=138`, pyramidal, `roof:material=brick` | the same, 55 m of office wall under a pyramid | the same rule; masonry |
+| Eiffel Tower | 27 `building:part`s, `building:material=steel`, no outline building | parts drawn as glazed blocks | a part is drawn in its stated material; steel is a new ironwork surface (dark, cross-braced) |
+| Lincoln Memorial | 53 parts, 38 of them `building:part=column`, marble | glazed blocks | marble parts are plain masonry: the colonnade is the mapped columns |
+| US Capitol | 31 parts, marble and glass, two `roof:shape=dome` | domes drawn as pyramids, glazed parts | `roof:shape=dome` is a real dome (copper roofs pale green); parts in their materials |
+| Arc de Triomphe | outline `triumphal_arch` plus 16 parts | glazed blocks | parts take the outline's landmark surface (above) |
+
+Not done: `roof:shape=skillion` (the Eiffel Tower's twelve sloping leg sections are drawn as flat-topped steps), part colours (`building:colour`), and parts tagged `wall=no`.
+
 Seen but not changed: landmarks fade out with everything else past about 200 m, so a 169 m obelisk is invisible from 214 m.
 
 ### The other landmark types, done like the pavilion (v0.1.60)

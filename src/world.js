@@ -3,7 +3,8 @@ import osmtogeojson from 'osmtogeojson';
 import {areaContext, isCountryside} from './context.js';
 import {climateProfile} from './climate.js';
 import {ShapeUtils, Vector2} from 'three';
-import {BRIDGE, bridgePieces, emitBridge, emitShaped} from './structures.js';
+import {BRIDGE, bridgePieces, emitBridge, emitShaped, dome, SURFACE as STRUCTURE} from './structures.js';
+import {materialSurface} from './landmarks.js';
 import {buildingAddress, describeTags, addressPoints, attachAddresses, namedThingsFromFeatures, attachNames} from './addresses.js';
 
 export const ORIGIN = [-118.2462058, 34.0510824];
@@ -87,10 +88,16 @@ const minHeight = (t, h) => {const m = parseFloat(t.min_height), l = parseFloat(
 // OSM roof:shape → a cheap roof: pyramidal/dome/onion/hipped/cone become a pyramid (apex over the centroid), gabled
 // stays the gable; roof:height or a proportional default sets how tall it is. Anything else, or untagged, is flat.
 function roofOf(t, h) {
-  const shape = {pyramidal: 'pyramid', dome: 'pyramid', onion: 'pyramid', hipped: 'pyramid', cone: 'pyramid', gabled: 'gable'}[t['roof:shape']];
+  const shape = {pyramidal: 'pyramid', dome: 'dome', onion: 'dome', hipped: 'pyramid', cone: 'pyramid', gabled: 'gable'}[t['roof:shape']];
   if (!shape) return null;
-  const rh = parseFloat(t['roof:height']);
-  return {shape, height: Math.min(h * .6, Number.isFinite(rh) && rh > 0 ? rh : h * (shape === 'pyramid' ? .18 : .12))};
+  const rh = parseFloat(t['roof:height']), stated = Number.isFinite(rh) && rh > 0;
+  // v0.1.61: a stated roof height is used whole, so a building that is all roof (the Louvre pyramid, 21.65 of
+  // 21.65 m; the Great Pyramid, 138 of 138.8 m) is a pyramid from the ground, not a pyramid on a windowed block.
+  // Before, the roof was capped at 60 % of the height. A gable keeps the cap.
+  const height = Math.min(shape === 'gable' ? h * .6 : h, stated ? rh : h * (shape === 'pyramid' ? .18 : shape === 'dome' ? .5 : .12));
+  // The roof's own surface where its material is stated, or where it is the whole building.
+  const surface = materialSurface(t['roof:material']) || (height >= h * .9 ? materialSurface(t['building:material'] || t.material) || STRUCTURE.masonry : null);
+  return {shape, height, ...(surface ? {surface} : {})};
 }
 const ringArea = points => Math.abs(points.reduce((sum, a, i) => {const b = points[(i + 1) % points.length]; return sum + a[0] * b[1] - b[0] * a[1];}, 0)) / 2;
 export function boundedPosition(x, y) {
@@ -194,7 +201,9 @@ export function parseWorld(raw, origin = ORIGIN) {
       const h = height(f.properties, {}), min = minHeight(f.properties, h);
       if (h - min < .5) continue;
       if (owner) {owner.hasParts = true; (owner.partList ||= []);}
-      const part = {rings, bounds, height: h, minHeight: min, roof: roofOf(f.properties, h - min), id: f.id, part: true, variant: owner?.variant ?? variantOf(f.id), style: owner?.style || buildingStyle(f.properties, {height: h, area: ringArea(pts), heightDefault: !hasHeightTag(f.properties)}), frontEdge: -1};
+      // A part is drawn in its own stated material (steel, marble, glass…), else as its outline is: v0.1.61.
+      const base = owner?.style || buildingStyle(f.properties, {height: h, area: ringArea(pts), heightDefault: !hasHeightTag(f.properties)}), surface = materialSurface(f.properties['building:material'] || f.properties.material);
+      const part = {rings, bounds, height: h, minHeight: min, roof: roofOf(f.properties, h - min), id: f.id, part: true, variant: owner?.variant ?? variantOf(f.id), style: surface ? {...base, surface} : base, frontEdge: -1};
       parts.push(part); owner?.partList.push(part);
     }
   }
@@ -260,8 +269,9 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
     }
     code=b.style?.kind||0;
   }
-  function roof(rings, z, rise = 0, at = null) {
+  function roof(rings, z, rise = 0, at = null, surface = 0) {
     if (rise <= 0 && z > DETAIL.hiddenRoof) return;
+    if (surface) code = surface;
     if (rise > 0 && rings.length === 1) {
       const r = rings[0], cx = at ? at[0] : r.reduce((s, p) => s + p[0], 0) / r.length, cy = at ? at[1] : r.reduce((s, p) => s + p[1], 0) / r.length, apex = [cx, cy, z + rise];
       for (let i = 0; i < r.length; i++) {const a = [...r[i], z], c = [...r[(i+1)%r.length], z], u = [c[0]-a[0], c[1]-a[1], 0], w = [apex[0]-a[0], apex[1]-a[1], rise];
@@ -310,8 +320,17 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
       else roof([crown.setback], top);
     } else {
       // A tagged height includes its roof, so a pyramid's eaves sit `roof:height` below it.
-      const rise = b.roof?.shape === 'pyramid' ? b.roof.height : 0;
-      walls(b, rings, base, top - rise); roof(rings, top - rise, rise);
+      const rise = b.roof?.shape === 'pyramid' ? Math.min(b.roof.height, top - base) : 0, cover = b.roof?.surface || b.style?.surface || 0;
+      if (b.roof?.shape === 'dome' && rings.length === 1) {
+        // A real dome (v0.1.61; it was drawn as a pyramid): a hemisphere on the walls, as wide as the outline allows.
+        const ring = rings[0], cx = ring.reduce((sum, p) => sum + p[0], 0) / ring.length, cy = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
+        const r = Math.min(Math.sqrt(ringArea(ring) / Math.PI) * .95, top - base);
+        if (top - r - base > .05) walls(b, rings, base, top - r);
+        roof(rings, top - r, 0, null, cover); dome(emit, [cx, cy], top - r, r, 12, b.roof.surface || STRUCTURE.dome);
+      } else {
+        if (top - rise - base > .05) walls(b, rings, base, top - rise);
+        roof(rings, top - rise, rise, null, cover);
+      }
       if (crown?.penthouse) {code = 5; walls({style: {kind: 5}}, [crown.penthouse], top, top + TOWER.penthouseHeight, false); roof([crown.penthouse], top + TOWER.penthouseHeight);}
     }
     count++;
@@ -367,6 +386,9 @@ export function buildImpostors(world, budget = {vertices: 3000, buildings: Infin
     const gabled = b.style?.kind === 1 && !b.flat && b.rings.length === 1 && o.length === 4 && ringArea(o) <= 250;
     const crown = towerCrown(b);
     const h = gabled ? b.height + GABLE_RISE * Math.min(len(o[0], o[1]), len(o[1], o[2])) / 2 : crown?.setback ? b.height * TOWER.setback : b.height;
+    // A building that is a pyramid (v0.1.61) is one from afar too, not a block of its full height.
+    const whole = !b.hasParts && b.roof?.shape === 'pyramid' ? Math.min(b.roof.height, b.height) : 0;
+    if (whole >= b.height * .5) {if (b.roof.surface) code = b.roof.surface; prism(ring, 'pyramid', 0, b.height - whole, whole); count++; continue;}
     prism(ring, roof, 0, h);
     // Skyline shapes are what the far field is for: a tower's crown, and the two tallest parts of a multi-part building
     // (a pyramid where tagged), each simplified to ≤ maxPoints. Everything else stays one block.
@@ -376,6 +398,7 @@ export function buildImpostors(world, budget = {vertices: 3000, buildings: Infin
       const r = simplifyRing(p.rings[0], tolerance, maxPoints);
       if (pos.length / 3 + r.length * 12 > budget.vertices) break;
       const rise = p.roof?.shape === 'pyramid' ? p.roof.height : 0;
+      if (p.style?.surface) code = p.style.surface;
       prism(r, rise ? 'pyramid' : null, h, p.height - rise, rise);
     }
     count++;

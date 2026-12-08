@@ -5,7 +5,7 @@
 import {ShapeUtils, Vector2} from 'three';
 
 // Style codes from 32 up are extended surface types; the shader decodes code − 25 as type 7 and above.
-export const SURFACE = Object.freeze({deck: 32, concrete: 33, stone: 34, slate: 35, dome: 36, metal: 37, tile: 38, tank: 39, timber: 40, masonry: 41, terracotta: 42});
+export const SURFACE = Object.freeze({deck: 32, concrete: 33, stone: 34, slate: 35, dome: 36, metal: 37, tile: 38, tank: 39, timber: 40, masonry: 41, terracotta: 42, iron: 43});
 // Deck height: `clearance` per OSM layer (1–3), reached at `grade` from each end over at most `rampShare` of the
 // length, so a 20 m creek bridge stays under a metre high and a 120 m river bridge clears 5.5 m. Decks are split into
 // pieces of at most `piece` metres so each lands in the level-of-detail chunk it crosses.
@@ -151,7 +151,7 @@ function ridgeRoof(emit, q, z, rise, inset, roofCode, endCode) {
   face(emit, P[1], P[2], B, inset > 0 ? roofCode : endCode, c); face(emit, P[3], P[0], A, inset > 0 ? roofCode : endCode, c);
 }
 const circle = (c, r, n) => Array.from({length: n}, (_, i) => [c[0] + r * Math.cos(i / n * 2 * Math.PI), c[1] + r * Math.sin(i / n * 2 * Math.PI)]);
-function dome(emit, c, z, r, n, code) {
+export function dome(emit, c, z, r, n, code) {
   const bands = Math.max(3, Math.round(n / 3)), at = (i, j) => {const t = i / n * 2 * Math.PI, f = j / bands * Math.PI / 2; return [c[0] + r * Math.cos(f) * Math.cos(t), c[1] + r * Math.cos(f) * Math.sin(t), z + r * Math.sin(f)];};
   for (let j = 0; j < bands; j++) for (let i = 0; i < n; i++) {
     const p = at(i, j), q = at(i + 1, j), s = at(i + 1, j + 1), t = at(i, j + 1);

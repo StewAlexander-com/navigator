@@ -179,6 +179,8 @@ export function parseWorld(raw, origin = ORIGIN) {
     const addr=buildingAddress(f.properties),what=describeTags(f.properties);
     buildings.push({rings,bounds,height:h,variant:variantOf(f.id),...(addr?{addr}:{}),...(what?{what}:{}),roof:roofOf(f.properties,h),...(flatHomes&&!f.properties['roof:shape']?{flat:true}:{}),.../^Q\d{1,12}$/.test(f.properties.wikidata||'')?{wikidata:f.properties.wikidata}:{},area:Math.round(area),...(heightDefault?{heightDefault:true}:{}),id:f.id,name:String(f.properties.name||'').slice(0,80),info:hasInfoTags(f.properties),kind:placeKind(f.properties),style:buildingStyle(f.properties,{height:h0,area,landuse,heightDefault,nearRoad,prior,countryside})});
   }
+  // A building that is nearly all roof has what little wall it has in the roof's surface, not glazing.
+  for(const b of buildings)if(b.roof?.surface&&b.roof.height>=b.height*.9)b.style={...b.style,surface:b.roof.surface};
   for(const b of buildings)b.frontEdge=storefrontEdge(b,roads);
   // Addresses (v0.1.44): address nodes in this response, then strict neighbour inference (addresses.js).
   const addressNodes=addressPoints(features,local),addresses=attachAddresses(buildings,addressNodes,roads);

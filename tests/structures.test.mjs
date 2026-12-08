@@ -93,7 +93,8 @@ test('a parsed square draws bridges and shaped buildings near and far',()=>{
 });
 test('v0.1.55 landmark shapes: each is massed without office walls, and sets its own height from the footprint',()=>{
  const oct=Array.from({length:8},(_,i)=>[5*Math.cos(i*Math.PI/4),5*Math.sin(i*Math.PI/4)]),plinth=[[0,0],[3,0],[3,3],[0,3]],keep=[[0,0],[40,0],[40,30],[0,30]];
- const cases={pavilion:[oct,[3,12]],obelisk:[plinth,[6,30]],statue:[plinth,[3,9]],tower:[oct,[12,64]],dome:[oct,[5,25]],fort:[keep,[6,21]],pagoda:[oct,[9,30]]};
+ const gate=[[0,0],[40,0],[40,20],[0,20]];
+ const cases={pavilion:[oct,[3,12]],obelisk:[plinth,[6,40]],statue:[plinth,[3,10]],tower:[oct,[12,60]],lighthouse:[oct,[12,45]],dome:[oct,[5,25]],arch:[gate,[7,30]],fort:[keep,[6,21]],pagoda:[oct,[9,30]]};
  for(const [shape,[ring,[lo,hi]]] of Object.entries(cases)){
   const b=shaped(shape,{ring}),m=mesh(e=>assert.ok(emitShaped(b,e),shape));
   assert.ok(m.length>=8,`${shape}: ${m.length} triangles`);
@@ -109,5 +110,13 @@ test('v0.1.55 landmark shapes: each is massed without office walls, and sets its
  const named={...shaped('pavilion',{ring:oct}),name:"Magellan's Cross Pavilion"},withCross=mesh(e=>emitShaped(named,e));
  assert.ok(withCross.length>m.length&&withCross.filter(t=>t.code===SURFACE.timber).length>m.filter(t=>t.code===SURFACE.timber).length,'a place named for a cross has one inside');
  const far=mesh(e=>emitShaped(shaped('pavilion',{ring:oct}),e,8));assert.ok(far.length<60,`far: plain walls (${far.length} triangles)`);
+ // v0.1.60: none of them borrows the church's stone (the shader draws lancet windows on it); each has its type's features.
+ for(const [shape,[ring]] of Object.entries(cases))assert.ok(!mesh(e=>emitShaped(shaped(shape,{ring}),e)).some(t=>t.code===SURFACE.stone),`${shape}: no church stone`);
+ const width=(m,z0,z1)=>{const xs=m.flatMap(t=>[t.a,t.b,t.c]).filter(p=>p[2]>=z0&&p[2]<=z1).map(p=>p[0]);return Math.max(...xs)-Math.min(...xs);};
+ const ob=shaped('obelisk',{ring:plinth}),om=mesh(e=>emitShaped(ob,e));assert.ok(width(om,ob.height*.85,ob.height*.95)<width(om,.3,1.3)*.6,'an obelisk tapers');
+ const lh=shaped('lighthouse',{ring:oct}),lm=mesh(e=>emitShaped(lh,e));assert.ok(lm.some(t=>t.code===SURFACE.tank)&&lm.some(t=>t.code===SURFACE.dome)&&lm.some(t=>t.code===SURFACE.concrete),'a lighthouse: white shaft, gallery, lantern');
+ const tw=shaped('tower',{ring:oct}),tm=mesh(e=>emitShaped(tw,e)),far2=mesh(e=>emitShaped(shaped('tower',{ring:oct}),e,8));assert.ok(tm.length>far2.length+100,'a tower has an open belfry near, plain walls far');assert.ok(tm.some(t=>t.code===SURFACE.slate));
+ const ar=shaped('arch',{ring:gate}),am=mesh(e=>emitShaped(ar,e));assert.ok(!am.some(t=>inTri(t,20,0,2)),'an arch is open at the middle of its long face');assert.ok(am.some(t=>inTri(t,20,0,ar.height-1)),'under a solid attic');
+ const ft=mesh(e=>emitShaped(shaped('fort',{ring:keep}),e)),plain=mesh(e=>emitShaped(shaped('fort',{ring:keep}),e,8));assert.ok(ft.length>plain.length+150,'battlements near');assert.ok(ft.length*3<=1600,`fort within the shaped-building reserve (${ft.length*3} vertices)`);
  const tall=shaped('obelisk',{ring:plinth,height:20,tagged:true});mesh(e=>emitShaped(tall,e));assert.equal(tall.height,20,'a tagged height is kept');
 });

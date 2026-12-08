@@ -1,20 +1,20 @@
 // What kind of landmark a building is (v0.1.55), so it is not drawn as an office block. Three sources, best first:
 // its OSM tags, its Wikidata class (looked up once per area for buildings that carry a wikidata id), and a word in
 // its name or Wikidata description. The answer is one of a few shapes structures.js knows how to mass:
-// pavilion, obelisk, statue, tower, dome, fort, pagoda. It is a type, never a likeness: the app cannot look at a
+// pavilion, obelisk, statue, tower, lighthouse, dome, arch, fort, pagoda. It is a type, never a likeness: the app cannot look at a
 // photograph, and nothing here is surveyed.
 export const LANDMARKS = Object.freeze({
   api: 'https://www.wikidata.org/w/api.php', batch: 50, timeoutMs: 2500,
   // Name words are trusted only on a footprint this small with no shop, office or other use tagged.
   nameArea: 2500
 });
-const BUILDING = {pavilion: 'pavilion', gazebo: 'pavilion', bandstand: 'pavilion', wayside_shrine: 'pavilion', tower: 'tower', bell_tower: 'tower', clock_tower: 'tower', campanile: 'tower', lighthouse: 'tower', water_tower: 'tower', windmill: 'tower', minaret: 'tower', castle: 'fort', fortress: 'fort', fort: 'fort', gatehouse: 'fort', city_gate: 'fort', triumphal_arch: 'fort', mausoleum: 'dome', planetarium: 'dome', observatory: 'dome', stupa: 'dome', monument: 'monument', memorial: 'monument'};
-const MAN_MADE = {obelisk: 'obelisk', tower: 'tower', lighthouse: 'tower', water_tower: 'tower', windmill: 'tower', communications_tower: 'tower', campanile: 'tower', column: 'obelisk'};
-const HISTORIC = {castle: 'fort', fort: 'fort', city_gate: 'fort', citywalls: 'fort', monument: 'monument', memorial: 'monument', wayside_cross: 'obelisk', wayside_shrine: 'pavilion', tower: 'tower'};
+const BUILDING = {pavilion: 'pavilion', gazebo: 'pavilion', bandstand: 'pavilion', wayside_shrine: 'pavilion', tower: 'tower', bell_tower: 'tower', clock_tower: 'tower', campanile: 'tower', lighthouse: 'lighthouse', water_tower: 'tower', windmill: 'tower', minaret: 'tower', castle: 'fort', fortress: 'fort', fort: 'fort', gatehouse: 'arch', city_gate: 'arch', triumphal_arch: 'arch', mausoleum: 'dome', planetarium: 'dome', observatory: 'dome', stupa: 'dome', monument: 'monument', memorial: 'monument'};
+const MAN_MADE = {obelisk: 'obelisk', tower: 'tower', lighthouse: 'lighthouse', water_tower: 'tower', windmill: 'tower', communications_tower: 'tower', campanile: 'tower', column: 'obelisk'};
+const HISTORIC = {castle: 'fort', fort: 'fort', city_gate: 'arch', citywalls: 'fort', monument: 'monument', memorial: 'monument', wayside_cross: 'obelisk', wayside_shrine: 'pavilion', tower: 'tower'};
 // Wikidata classes (P31), each id checked against its English label on 2026-12-07.
-const CLASSES = {Q276173: 'pavilion', Q961082: 'pavilion', Q3126170: 'pavilion', Q3395121: 'pavilion', Q483453: 'pavilion', Q170980: 'obelisk', Q321053: 'obelisk', Q179700: 'statue', Q12518: 'tower', Q200334: 'tower', Q39715: 'tower', Q274153: 'tower', Q1440300: 'tower', Q11166728: 'tower', Q48356: 'tower', Q38720: 'tower', Q23413: 'fort', Q57831: 'fort', Q82117: 'fort', Q143912: 'fort', Q199451: 'pagoda', Q180987: 'dome', Q162875: 'dome', Q148319: 'dome', Q1254933: 'dome', Q4989906: 'monument', Q575759: 'monument'};
+const CLASSES = {Q276173: 'pavilion', Q961082: 'pavilion', Q3126170: 'pavilion', Q3395121: 'pavilion', Q483453: 'pavilion', Q170980: 'obelisk', Q321053: 'obelisk', Q179700: 'statue', Q12518: 'tower', Q200334: 'tower', Q39715: 'lighthouse', Q274153: 'tower', Q1440300: 'tower', Q11166728: 'tower', Q48356: 'tower', Q38720: 'tower', Q23413: 'fort', Q57831: 'fort', Q82117: 'arch', Q143912: 'arch', Q199451: 'pagoda', Q180987: 'dome', Q162875: 'dome', Q148319: 'dome', Q1254933: 'dome', Q4989906: 'monument', Q575759: 'monument'};
 const WORDS = [[/\b(pavilion|pavillon|pabell[oó]n|kiosk|kiosko|quiosco|gazebo|bandstand)\b/i, 'pavilion'], [/\b(obelisk|obelisco|ob[eé]lisque|cenotaph|column|columna)\b/i, 'obelisk'], [/\b(statue|estatua|statua)\b/i, 'statue'],
-  [/\b(lighthouse|faro|phare|leuchtturm|bell tower|clock tower|campanile|minaret|watchtower|water tower)\b/i, 'tower'], [/\b(castle|castillo|ch[aâ]teau|schloss|burg|fortress|fortaleza|city gate|triumphal arch|arc de triomphe)\b/i, 'fort'],
+  [/\b(lighthouse|faro|phare|leuchtturm)\b/i, 'lighthouse'], [/\b(bell tower|clock tower|campanile|minaret|watchtower|water tower)\b/i, 'tower'], [/\b(city gate|triumphal arch|arc de triomphe|arco de triunfo|arco di trionfo)\b/i, 'arch'], [/\b(castle|castillo|ch[aâ]teau|schloss|burg|fortress|fortaleza)\b/i, 'fort'],
   [/\b(pagoda)\b/i, 'pagoda'], [/\b(planetarium|observatory|mausoleum|mausoleo|rotunda|stupa)\b/i, 'dome'], [/\b(monument|monumento|memorial|denkmal)\b/i, 'monument']];
 // A monument with no more exact type: a shaft on a plinth when the footprint is small, otherwise a pavilion.
 const settle = (shape, area) => shape === 'monument' ? (area <= 40 ? 'obelisk' : area <= 250 ? 'pavilion' : null) : shape;

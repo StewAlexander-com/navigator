@@ -1,13 +1,19 @@
 // Small pleasures (v0.1.71), kept pure so they can be tested: the arrival fly-in's camera path, the footstep
 // rhythm, and the passport of stamps. None adds a control; each rides on something the walker already does.
-export const ARRIVAL = Object.freeze({ms: 2600, height: 190, back: 60});
-const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;   // slow, fast, slow
-// The camera during an arrival, u from 0 (bird's eye) to 1 (standing in the street). Returns how high the eye is,
-// how far behind the landing spot it hangs, and where it looks: at the spot itself from above, swinging up to the
-// street ahead as it comes down. `eye` is the standing eye height in metres.
+// v0.1.72, after watching v0.1.71 frame by frame: it began looking straight down from 190 m, which reads as a
+// flat plan of grey roofs with no horizon, and its cubic ease barely moved for the first third. It now begins as an
+// aerial view: high and well behind the spot, looking down at about 45 degrees so the neighbourhood is seen in
+// perspective, turned a little to one side, and it comes round and down in one continuous sweep.
+export const ARRIVAL = Object.freeze({ms: 3000, height: 150, back: 150, swing: 32});
+const ease = u => .5 - Math.cos(Math.PI * u) / 2;   // moving from the first frame, gentle at both ends
+// The camera during an arrival, u from 0 (aerial) to 1 (standing in the street). Returns how high the eye is, how
+// far behind the landing spot it hangs, how far its bearing is swung to the side (degrees, added to the heading for
+// the camera's position only), and where it looks: at the landing spot from the air, lifting to the street ahead as
+// it comes down. The height falls a little faster than the distance closes, so the last moments run along the
+// street, not down onto it. `eye` is the standing eye height in metres.
 export function arrivalView(u, eye = 1.65) {
-  const k = ease(Math.max(0, Math.min(1, u)));
-  return {height: eye + (ARRIVAL.height - eye) * (1 - k), back: ARRIVAL.back * (1 - k), ahead: 20 * k, lookHeight: eye * k, done: u >= 1};
+  const c = Math.max(0, Math.min(1, u)), k = ease(c), drop = Math.pow(1 - k, 1.5);
+  return {height: eye + (ARRIVAL.height - eye) * drop, back: ARRIVAL.back * (1 - k), swing: ARRIVAL.swing * (1 - k), ahead: 20 * k, lookHeight: eye * k, done: u >= 1};
 }
 // Footsteps: a rise and fall of the eye of two centimetres, one per step, with the cadence capped so a run does not
 // rattle. `phase` advances with distance walked; `level` eases in when moving and out when still.

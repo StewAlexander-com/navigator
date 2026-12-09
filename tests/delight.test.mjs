@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ARRIVAL, arrivalView, footstep, STEP, readPassport, stampPassport, stampTilt, PASSPORT} from '../src/delight.js';
 
-test('the arrival starts as a bird\'s eye behind the spot and ends standing in the street', () => {
-  const a = arrivalView(0), z = arrivalView(1), mid = arrivalView(.5);
-  assert.equal(a.height, ARRIVAL.height); assert.equal(a.back, ARRIVAL.back); assert.equal(a.ahead, 0); assert.equal(a.lookHeight, 0, 'looking down at the landing spot');
-  assert.deepEqual([z.height, z.back, z.ahead, z.lookHeight, z.done], [1.65, 0, 20, 1.65, true], 'exactly the ordinary street view');
-  let last = Infinity; for (let u = 0; u <= 1.0001; u += .05) {const v = arrivalView(u); assert.ok(v.height <= last + 1e-9, 'only ever descends'); last = v.height;}
-  assert.ok(mid.height > 60 && mid.height < 130); assert.ok(ARRIVAL.ms >= 1500 && ARRIVAL.ms <= 3500, 'short');
-  assert.equal(arrivalView(7).height, 1.65); assert.equal(arrivalView(-1).height, ARRIVAL.height);
+test('the arrival starts as an aerial view behind and to one side of the spot and ends standing in the street', () => {
+  const a = arrivalView(0), z = arrivalView(1);
+  assert.equal(a.height, ARRIVAL.height); assert.equal(a.back, ARRIVAL.back); assert.equal(a.swing, ARRIVAL.swing); assert.equal(a.lookHeight, 0, 'looking at the landing spot');
+  const down = Math.atan2(a.height, a.back) * 180 / Math.PI; assert.ok(down > 35 && down < 55, `an aerial view, not a plan: ${down.toFixed(0)} degrees down`);
+  assert.deepEqual([z.height, z.back, z.swing, z.ahead, z.lookHeight, z.done], [1.65, 0, 0, 20, 1.65, true], 'exactly the ordinary street view');
+  let last = arrivalView(0), still = 0; for (let u = .05; u <= 1.0001; u += .05) {const v = arrivalView(u); assert.ok(v.height <= last.height + 1e-9 && v.back <= last.back + 1e-9, 'only ever comes down and closer'); if (last.height - v.height < .2 && u < .9) still++; last = v;}
+  assert.equal(still, 0, 'no dead stretch');
+  assert.ok(arrivalView(.1).height < ARRIVAL.height - 3, 'moving from the start: v0.1.71 had fallen 0.8 m of 190 by now');
+  // Near the end it runs along the street: low, with distance still to cover.
+  const late = arrivalView(.8); assert.ok(late.height < 8 && late.back > 10, `${late.height.toFixed(1)} m up, ${late.back.toFixed(0)} m back`);
+  assert.ok(ARRIVAL.ms >= 1500 && ARRIVAL.ms <= 3500, 'short'); assert.equal(arrivalView(7).height, 1.65); assert.equal(arrivalView(-1).height, ARRIVAL.height);
 });
 test('footsteps are two centimetres, fade in and out, and do not rattle at a run', () => {
   const s = {}; let max = 0; for (let k = 0; k < 120; k++) max = Math.max(max, footstep(s, 2.5 / 60, 1 / 60));

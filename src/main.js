@@ -189,7 +189,8 @@ function openBuilding(id,name,button=null,v=null){
 function showStamp(id,name,v){
  const el=$('building-stamp');el.hidden=true;el.classList.remove('fresh');
  if(v?.tier!=='name'||!id)return;
- const [lng,lat]=toLngLat(player.x,player.y,area.origin),place=explore.active&&explore.name?explore.name:'';
+ // The area's name goes on the stamp, unless you came by coordinates: "48.8608° N, 2.3367° E" is not a place name.
+ const [lng,lat]=toLngLat(player.x,player.y,area.origin),place=explore.active&&explore.name&&!/°/.test(explore.name)?explore.name:'';
  const {stamp,fresh,stamps}=stampPassport(localStorage,{id:String(id),name,place,lat,lng});
  el.style.setProperty('--tilt',stampTilt(stamp.id)+'deg');el.replaceChildren(Object.assign(document.createElement('b'),{textContent:fresh?'Stamped':'In your passport'}),Object.assign(document.createElement('span'),{textContent:[stamp.place,stamp.date].filter(Boolean).join(' · ')}));
  el.hidden=false;if(fresh&&!calm.matches){void el.offsetWidth;el.classList.add('fresh');}
@@ -316,10 +317,12 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');let arrival=null;const
 function camera(){player.deck=standingHeight(bridges,player.x,player.y,player.deck);player.z=player.deck;const h=player.heading*Math.PI/180,z=1.65+(player.z||0)+viewLift+steps.lift;
  if(arrival){
   // From a bird's eye behind the spot, down and round to standing in the street, looking the way you will walk.
-  const v=arrivalView((performance.now()-arrival.t0)/ARRIVAL.ms,z),from=toLngLat(player.x-Math.sin(h)*v.back,player.y-Math.cos(h)*v.back,area.origin),to=toLngLat(player.x+Math.sin(h)*v.ahead,player.y+Math.cos(h)*v.ahead,area.origin);
-  map.jumpTo(map.calculateCameraOptionsFromTo(from,v.height,to,v.lookHeight+(player.z||0)));if(v.done)arrival=null;return;}
+  const v=arrivalView((performance.now()-arrival.t0)/ARRIVAL.ms,z),b=h+v.swing*Math.PI/180,from=toLngLat(player.x-Math.sin(b)*v.back,player.y-Math.cos(b)*v.back,area.origin),to=toLngLat(player.x+Math.sin(h)*v.ahead,player.y+Math.cos(h)*v.ahead,area.origin);
+  map.jumpTo(map.calculateCameraOptionsFromTo(from,v.height,to,v.lookHeight+(player.z||0)));if(v.done){arrival=null;document.body.classList.remove('arriving');}return;}
  const eye=toLngLat(player.x,player.y,area.origin),ahead=toLngLat(player.x+Math.sin(h)*20,player.y+Math.cos(h)*20,area.origin);map.jumpTo(map.calculateCameraOptionsFromTo(eye,z,ahead,z+Math.tan(player.pitch*Math.PI/180)*20));}
-function flyIn(){if(calm.matches||positioning.state.mode==='gps')return;arrival={t0:performance.now()};const tick=()=>{if(!arrival)return;camera();if(arrival)requestAnimationFrame(tick);else{camera();updateUI();}};requestAnimationFrame(tick);}
+// While it runs the street pill, building labels and notices are hidden (body.arriving): from the air they point at
+// nothing and sat across the middle of the picture. They fade back in on landing.
+function flyIn(){if(calm.matches||positioning.state.mode==='gps')return;arrival={t0:performance.now()};document.body.classList.add('arriving');const tick=()=>{if(!arrival)return;camera();if(arrival)requestAnimationFrame(tick);else{camera();updateUI();}};requestAnimationFrame(tick);}
 const positioning=createPositioning({
  onRaw(fix,reason){logFix(fix,reason);},
  onFix(fix,course){

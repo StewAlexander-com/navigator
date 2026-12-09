@@ -101,10 +101,16 @@ test('v0.1.69: a turn key releases the road, and forward then follows it the way
 });
 
 test('v0.1.70: a side street joins a main street that has no point at the junction, and a dead end lets go', () => {
-  // Montclair Terrace meets Lombard Street mid-segment: the page's roads are simplified, so the shared node is gone.
+  // A side street meets a main street mid-segment: no shared point at the junction.
   const main = {name: 'Lombard Street', highway: 'residential', width: 14, points: [[-100, 0], [100, 0]]}, side = {name: 'Montclair Terrace', highway: 'residential', width: 8, points: [[3, 80], [3, 1]]};
   const got = run([main, side], {x: 3, y: 70, heading: 180}, 40); assert.equal(got.asked, null); assert.equal(got.state.road.name, 'Lombard Street', 'carried onto the main street'); assert.ok(Math.abs(got.p.y) < .5 && Math.abs(got.p.x - 3) > 20, `and along it (${got.p.x.toFixed(0)}, ${got.p.y.toFixed(1)})`);
   // A real dead end: forward does not freeze. You walk on as you look and are asked at the edge.
   const dead = run([{name: 'Close', highway: 'residential', width: 8, points: [[0, 0], [0, 30]]}], {x: 0, y: 2, heading: 0}, 30);
   assert.ok(dead.asked, 'asked at the end of the road'); assert.ok(dead.p.y > 30 && dead.p.y < 30 + 4 + FOLLOW.margin + .2, `just past the end (${dead.p.y.toFixed(1)})`);
+});
+
+test('v0.1.70: a street loaded in pieces with a break between them is followed across the break', () => {
+  // Cut at a map-tile edge: the pieces' ends are 12 m apart, and the far piece is stored in the other direction.
+  const pieces = [{name: 'Lombard Street', highway: 'residential', width: 8, points: [[0, 0], [0, 40]]}, {name: 'Lombard Street', highway: 'residential', width: 8, points: [[30, 120], [0, 52]]}, {name: 'Other Road', highway: 'residential', width: 8, points: [[0, 46], [60, 46]]}];
+  const got = run(pieces, {x: 0, y: 2, heading: 0}, 44); assert.equal(got.asked, null, 'never asked'); assert.ok(got.p.y > 100, `carried on up the street (${got.p.x.toFixed(0)}, ${got.p.y.toFixed(0)})`); assert.equal(got.state.road.name, 'Lombard Street');
 });

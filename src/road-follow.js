@@ -15,6 +15,7 @@ export const FOLLOW = Object.freeze({
   settle: .6,     // seconds: time constant of the sideways drift to the centre line
   join: 1.5,      // metres: how close another road's centre line must pass to the end of this one to continue onto it (or within its half width)
   bend: 120,      // degrees: the sharpest turn taken onto a continuing road
+  gap: 30,        // metres: the widest break bridged between two pieces of the same named street
   margin: .5,     // metres beyond the half width that still count as the road
   rearm: .3       // metres inside the surface before an off-road walker counts as back on a road
 });
@@ -54,13 +55,24 @@ export function roadAt(roads, x, y, heading = 0) {
 // Where this road leads at its end: the road whose centre line passes within `join` metres of `end`, taken in the
 // direction with the smallest turn from `heading` (a street split into several ways, a side street meeting a main
 // one, an approach meeting a roundabout). The same name counts for 25°. v0.1.70: the join is found on the other
-// road's line, not only at its vertices; the page's roads are simplified, so the shared corner point of a junction is
-// often not there, and a side street then looked like a dead end (Montclair Terrace at Lombard Street).
+// road's line, not only at its vertices, so a junction needs no shared point in the page's road data.
 function continuation(roads, from, end, heading) {
   let best = null;
   for (const road of roads || []) {
     const p = road.points; if (road === from || !p || p.length < 2) continue;
-    const l = locate(road, end[0], end[1]); if (!l || l.d > Math.max(FOLLOW.join, (road.width || 6) / 2)) continue;
+    const l = locate(road, end[0], end[1]); if (!l) continue;
+    if (l.d > Math.max(FOLLOW.join, (road.width || 6) / 2)) {
+      // The same street carried on in another piece, with a gap between the pieces: roads loaded by map tile are cut
+      // at tile edges, and the cut ends do not meet. Bridge up to `gap` metres when the piece lies ahead.
+      if (!road.name || road.name !== from.name) continue;
+      for (const [k, i, t, dir] of [[0, 0, 0, 1], [p.length - 1, p.length - 2, 1, -1]]) {
+        const d = Math.hypot(p[k][0] - end[0], p[k][1] - end[1]); if (d > FOLLOW.gap || d < 1e-6) continue;
+        const reach = Math.abs(delta(heading, bearing(end, p[k]))), turn = Math.abs(delta(heading, dir > 0 ? bearing(p[i], p[i + 1]) : bearing(p[i + 1], p[i])));
+        if (reach > 60 || turn > FOLLOW.bend) continue;
+        const score = turn + d - 25; if (!best || score < best.score) best = {score, road, i, t, dir};
+      }
+      continue;
+    }
     const a = p[l.i], b = p[l.i + 1];
     for (const [dir, room] of [[1, 1 - l.t], [-1, l.t]]) {
       // Leaving along this segment, or from its far vertex when the join is at the segment's very end.

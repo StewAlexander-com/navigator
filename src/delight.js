@@ -4,6 +4,10 @@
 // flat plan of grey roofs with no horizon, and its cubic ease barely moved for the first third. It now begins as an
 // aerial view: high and well behind the spot, looking down at about 45 degrees so the neighbourhood is seen in
 // perspective, turned a little to one side, and it comes round and down in one continuous sweep.
+// v0.1.73: the last stretch flew through the building behind you, because "behind" was taken from the way you face,
+// and you face the place you asked for, usually across the street. The approach now comes in ALONG THE ROAD you land
+// on (`approach`, chosen by the page), where there is open air down to street level, and turns to your heading as it
+// lands. With no road under you it falls back to the side-on swing.
 export const ARRIVAL = Object.freeze({ms: 3000, height: 150, back: 150, swing: 32});
 const ease = u => .5 - Math.cos(Math.PI * u) / 2;   // moving from the first frame, gentle at both ends
 // The camera during an arrival, u from 0 (aerial) to 1 (standing in the street). Returns how high the eye is, how
@@ -13,7 +17,9 @@ const ease = u => .5 - Math.cos(Math.PI * u) / 2;   // moving from the first fra
 // street, not down onto it. `eye` is the standing eye height in metres.
 export function arrivalView(u, eye = 1.65) {
   const c = Math.max(0, Math.min(1, u)), k = ease(c), drop = Math.pow(1 - k, 1.5);
-  return {height: eye + (ARRIVAL.height - eye) * drop, back: ARRIVAL.back * (1 - k), swing: ARRIVAL.swing * (1 - k), ahead: 20 * k, lookHeight: eye * k, done: u >= 1};
+  // `ahead` only sets the direction of view (the page looks from the camera toward a point that far along your
+  // heading), so it grows in step with `back` shrinking and the view turns evenly to face the way you will walk.
+  return {height: eye + (ARRIVAL.height - eye) * drop, back: ARRIVAL.back * (1 - k), swing: ARRIVAL.swing * (1 - k), ahead: ARRIVAL.back * k, lookHeight: eye * k, done: u >= 1};
 }
 // Footsteps: a rise and fall of the eye of two centimetres, one per step, with the cadence capped so a run does not
 // rattle. `phase` advances with distance walked; `level` eases in when moving and out when still.
@@ -38,6 +44,13 @@ export function stampPassport(storage, {id, name, place = '', lat = null, lng = 
   const next = [stamp, ...stamps].slice(0, PASSPORT.max);
   try {storage?.setItem(PASSPORT.key, JSON.stringify(next));} catch {/* Private mode or a full store: the stamp shows now and is not kept. */}
   return {stamps: next, stamp, fresh: true};
+}
+// The bearing the fly-in comes in on, in degrees: along the road you land on, in whichever of its two directions
+// is nearer the way you face (so the turn at the end is the smaller one); null with no road, for the swing above.
+export function approachBearing(roadAlong, heading) {
+  if (!Number.isFinite(roadAlong)) return null;
+  const turn = Math.abs(((roadAlong - heading + 540) % 360) - 180);
+  return turn <= 90 ? roadAlong : (roadAlong + 180) % 360;
 }
 // A stamp's tilt, the same every time for the same place: between -9 and 9 degrees.
 export const stampTilt = id => {let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return (h % 19) - 9;};

@@ -14,7 +14,7 @@ import {place, placedRect, overlapCount, intersects, fitPill} from './layout.js'
 import {standingHeight} from './structures.js';
 import {latestRelease,addressArchive} from './overture.js';
 import {followStep,roadAt} from './road-follow.js';
-import {ARRIVAL,arrivalView,footstep,readPassport,stampPassport,stampTilt} from './delight.js';
+import {ARRIVAL,arrivalView,approachBearing,footstep,readPassport,stampPassport,stampTilt} from './delight.js';
 import {parseCoordinates,searchPlaces,searchLandmarks,formatPoint,roadStart} from './places.js';
 import {visibleLabels,infoRows,fetchInfo,LABELS} from './building-labels.js';
 import {reverseLookup,compareAddress,wikiSummary,ADDRESS} from './addresses.js';
@@ -317,12 +317,18 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');let arrival=null;const
 function camera(){player.deck=standingHeight(bridges,player.x,player.y,player.deck);player.z=player.deck;const h=player.heading*Math.PI/180,z=1.65+(player.z||0)+viewLift+steps.lift;
  if(arrival){
   // From a bird's eye behind the spot, down and round to standing in the street, looking the way you will walk.
-  const v=arrivalView((performance.now()-arrival.t0)/ARRIVAL.ms,z),b=h+v.swing*Math.PI/180,from=toLngLat(player.x-Math.sin(b)*v.back,player.y-Math.cos(b)*v.back,area.origin),to=toLngLat(player.x+Math.sin(h)*v.ahead,player.y+Math.cos(h)*v.ahead,area.origin);
+  const v=arrivalView((performance.now()-arrival.t0)/ARRIVAL.ms,z),b=arrival.bearing===null?h+v.swing*Math.PI/180:arrival.bearing*Math.PI/180,from=toLngLat(player.x-Math.sin(b)*v.back,player.y-Math.cos(b)*v.back,area.origin),to=toLngLat(player.x+Math.sin(h)*v.ahead,player.y+Math.cos(h)*v.ahead,area.origin);
   map.jumpTo(map.calculateCameraOptionsFromTo(from,v.height,to,v.lookHeight+(player.z||0)));if(v.done){arrival=null;document.body.classList.remove('arriving');}return;}
  const eye=toLngLat(player.x,player.y,area.origin),ahead=toLngLat(player.x+Math.sin(h)*20,player.y+Math.cos(h)*20,area.origin);map.jumpTo(map.calculateCameraOptionsFromTo(eye,z,ahead,z+Math.tan(player.pitch*Math.PI/180)*20));}
 // While it runs the street pill, building labels and notices are hidden (body.arriving): from the air they point at
 // nothing and sat across the middle of the picture. They fade back in on landing.
-function flyIn(){if(calm.matches||positioning.state.mode==='gps')return;arrival={t0:performance.now()};document.body.classList.add('arriving');const tick=()=>{if(!arrival)return;camera();if(arrival)requestAnimationFrame(tick);else{camera();updateUI();}};requestAnimationFrame(tick);}
+function flyIn(){if(calm.matches||positioning.state.mode==='gps')return;
+ // Come in along the road you land on: the street is the open air between the buildings.
+ const at=roadAt(roads,player.x,player.y,player.heading);arrival={t0:performance.now(),bearing:at?.on?approachBearing(at.along,player.heading):null};
+ // A title card for the flight: where this is and what kind of place, from what the area already knows.
+ const c=area.context,facts=[c?.setting,c?.climate,c?.homes?.name&&`houses: ${c.homes.name}`].filter(Boolean).join(' · ');
+ $('arrival-name').textContent=explore.active&&explore.name?explore.name:(at?.road?.name||'');$('arrival-facts').textContent=facts;
+ document.body.classList.add('arriving');const tick=()=>{if(!arrival)return;camera();if(arrival)requestAnimationFrame(tick);else{camera();updateUI();}};requestAnimationFrame(tick);}
 const positioning=createPositioning({
  onRaw(fix,reason){logFix(fix,reason);},
  onFix(fix,course){

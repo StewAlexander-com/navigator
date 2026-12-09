@@ -90,3 +90,9 @@ a.mini-wrap.big{width:min(300px,78vw)!important;height:min(300px,78vw)!important
 #street-pill,#building-pills,#notice{transition:opacity .5s ease}
 body.arriving #street-pill,body.arriving #building-pills,body.arriving #notice{opacity:0!important;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#street-pill,#building-pills,#notice{transition:none}}
+
+/* Arrival title card (v0.1.73): the place and what kind of place it is, shown only during the fly-in. */
+#arrival-card{position:fixed;left:50%;bottom:22%;transform:translateX(-50%);z-index:4;display:flex;flex-direction:column;align-items:center;gap:6px;max-width:min(86vw,560px);padding:12px 20px;border-radius:14px;background:#14262ecc;color:#edf4f5;text-align:center;opacity:0;pointer-events:none;transition:opacity .45s ease}
+#arrival-card b{font-size:clamp(18px,3.2vw,26px);letter-spacing:.01em}#arrival-card span{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#8afff5}
+#arrival-card b:empty{display:none}body.arriving #arrival-card{opacity:1}
+@media(prefers-reduced-motion:reduce){#arrival-card{transition:none}}

@@ -193,3 +193,50 @@ export function followStep(state, roads, from, to, {forward = false, turning = f
   if (!next?.on) return {x: from.x, y: from.y, heading: from.heading, ask: {x: here.px, y: here.py, heading: here.along}};
   return free;
 }
+
+// PICKING A STREET (v0.1.79). Two ways to say "take me down that one", neither depending on steering:
+// a tap on a street's name on a signpost (`streetNamed`), and a button that appears on the street the view is turned
+// toward (`streetTowards`), which is how a street with no name is offered. Both return where to put you:
+// {road, i, t, dir (a position `followStep` can carry on from), x, y, heading, name, highway, distance}.
+export const PICK = Object.freeze({
+  reach: 70,     // metres along the view searched for another street
+  from: 4,       // metres: the search starts this far in front of you
+  step: 2,       // metres between samples along the view
+  lean: 15,      // degrees the view must be turned off your own road before another is offered
+  apart: 25,     // degrees a street must run off your own road's direction (a sidewalk beside it is not another street)
+  prefer: 12,    // metres: a named street this close behind a nameless path along the view wins (the sidewalk in front of a street)
+  sign: 40       // metres around a signpost searched for the street it names
+});
+function entry(road, x, y, heading, from) {
+  const l = locate(road, x, y); if (!l) return null;
+  const p = road.points, fwd = bearing(p[l.i], p[l.i + 1]), dir = Math.abs(delta(heading, fwd)) <= 90 ? 1 : -1;
+  return {road, i: l.i, t: l.t, dir, x: l.px, y: l.py, heading: dir > 0 ? fwd : (fwd + 180) % 360, name: road.name || '', highway: road.highway || '', distance: from ? Math.hypot(l.px - from.x, l.py - from.y) : 0};
+}
+// The first other street along the view from `pose` ({x, y, heading}), or null: nothing within reach, or you are
+// looking down your own road. "Other" means not the street you stand on (by name; a nameless one by direction).
+export function streetTowards(roads, pose, {reach = PICK.reach} = {}) {
+  const here = roadAt(roads, pose.x, pose.y, pose.heading), mine = here?.on ? here.road : null;
+  if (mine && here.off < PICK.lean) return null;
+  const mineWay = mine ? bearing(mine.points[here.i], mine.points[here.i + 1]) : 0;
+  const near = []; for (const road of roads || []) {if (!road.points || road.points.length < 2) continue; const l = locate(road, pose.x, pose.y); if (l && l.d <= reach + halfOf(road)) near.push(road);}
+  const h = pose.heading * Math.PI / 180, sx = Math.sin(h), sy = Math.cos(h); let found = null;
+  for (let d = PICK.from; d <= reach && (!found || d <= found.d + PICK.prefer); d += PICK.step) {
+    const x = pose.x + sx * d, y = pose.y + sy * d; let own = false, hit = null;
+    for (const road of near) {
+      const l = locate(road, x, y); if (!l || l.d > halfOf(road)) continue;
+      const way = bearing(road.points[l.i], road.points[l.i + 1]), across = mine ? Math.abs(delta(mineWay, way)) : 90, apart = Math.min(across, 180 - across);
+      if (mine && (road === mine || (mine.name && road.name === mine.name) || apart < PICK.apart)) {if (road === mine || road.name === mine.name) own = true; continue;}
+      if (!hit || (!!road.name) > (!!hit.road.name) || ((!!road.name) === (!!hit.road.name) && l.d < hit.l.d)) hit = {road, l};
+    }
+    if (own || !hit) continue;
+    if (!found) {found = {d, x, y, road: hit.road}; if (hit.road.name) break;}
+    else if (hit.road.name) {found = {d, x, y, road: hit.road}; break;}
+  }
+  return found ? entry(found.road, found.x, found.y, pose.heading, pose) : null;
+}
+// The street called `name` nearest `point` ([x, y], a signpost), entered in the direction nearer `heading`.
+export function streetNamed(roads, name, point, heading, from = null) {
+  let best = null;
+  for (const road of roads || []) {if (road.name !== name || !road.points || road.points.length < 2) continue; const l = locate(road, point[0], point[1]); if (l && l.d <= PICK.sign && (!best || l.d < best.d)) best = {d: l.d, road};}
+  return best ? entry(best.road, point[0], point[1], heading, from) : null;
+}

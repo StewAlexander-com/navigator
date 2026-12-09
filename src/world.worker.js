@@ -1,6 +1,6 @@
 import {parseWorld, parseExtrasRaw, mergeExtras, buildSurfaces, nearTrees, LIMITS, BBOX, ORIGIN, toLocal} from './world.js';
 import {LOD} from './chunks.js';
-import {namedAnchors,occluders,attachPlaces} from './building-labels.js';
+import {namedAnchors,occluders,attachPlaces,solids} from './building-labels.js';
 import {areaAround, areaCovers} from './sensors.js';
 import {createChunkStream} from './chunks.js';
 import {validateSectorGraph} from './sectors.js';
@@ -71,7 +71,7 @@ async function downloadAddresses(bbox){
 }
 // What the page is told about the area's addresses: the score, and which registers were used or refused and why.
 const addressSummary=w=>w.addresses?{score:w.addresses.score||addressScore(w.buildings),register:(w.addresses.register||[]).map(({dataset,points,used,why,nearWhy,agree,overlap,inside,near,nearAgree,nearOverlap})=>({dataset,points,used,why,nearWhy:nearWhy||'',agree,overlap,inside,near,nearAgree,nearOverlap})),fetch:w.registerFetch||null}:null;
-const labelsAt=(x,y)=>({anchors:namedAnchors(world.buildings,x,y,undefined,world.roads),blockers:occluders(world.buildings,x,y),addresses:addressSummary(world),measured:world.measured||null});
+const labelsAt=(x,y)=>({anchors:namedAnchors(world.buildings,x,y,undefined,world.roads),blockers:occluders(world.buildings,x,y),solids:solids(world.buildings,world.parts,x,y),addresses:addressSummary(world),measured:world.measured||null});
 // Address registers (v0.1.50): one Overture archive per worker, opened on first use.
 let registerArchive=null,buildingsArchive=null,overtureRelease=null;
 async function measuredFacts(bbox){overtureRelease||=latestRelease();const release=await overtureRelease;buildingsArchive||=buildingArchive(release);return {...await buildingsArchive.buildings(bbox),release};}

@@ -100,6 +100,8 @@ While you walk a road, a tap on Left or Right means "take the next left / right"
 
 Before this, a tap only nudged the view; the road pulled it straight again and carried you through the junction. Turning needed the key held through most of a quarter turn, and by then the junction was usually behind you.
 
+Looking works too. Turn the view 18 degrees or more toward a side street that is within 60 m ahead, with a key or by dragging, and walking forward takes that street. With no side street in sight on that side (looking at a building in the middle of a block), the road carries on as before.
+
 Holding a turn key still steers by hand exactly as before. Once you have turned more than 40 degrees yourself, nothing is remembered, so a hand turn is never followed by a second, unasked one. Dragging the view never requests a turn.
 
 Limits: a junction is a point where another road's centre line meets the one you are on, which is how OpenStreetMap draws them; two roads that cross without sharing a point (a bridge over a street) are rightly not a junction. Where several roads leave on the same side, the one nearest a square turn is taken. There is no on-screen sign that a turn is pending; `navigatorDiagnostics().follow.intent` shows it.

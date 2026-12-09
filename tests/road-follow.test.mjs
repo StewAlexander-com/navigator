@@ -150,3 +150,16 @@ test('v0.1.78: a remembered turn runs out, and steering by hand cancels it', () 
   for (let k = 0; k < 30; k++) {p.heading += 66 / 30; const h = p.heading * Math.PI / 180, r = followStep(state, whole, p, {x: p.x + Math.sin(h) * .08, y: p.y + Math.cos(h) * .08}, {forward: true, turning: true, turn: 1, dt: 1 / 30}); p = {x: r.x, y: r.y, heading: r.heading};}
   assert.equal(state.intent, null, 'turned 66 degrees by hand');
 });
+
+test('v0.1.78: looking toward a side street in sight and walking forward takes it; with none in sight the road carries on', () => {
+  const walk = (roadSet, start, seconds) => {const state = {off: false}; let p = {...start}, asked = false; for (let t = 0; t < seconds && !asked; t += 1 / 30) {const h = p.heading * Math.PI / 180, r = followStep(state, roadSet, p, {x: p.x + Math.sin(h) * 2.5 / 30, y: p.y + Math.cos(h) * 2.5 / 30}, {forward: true, turning: false, turn: 0, dt: 1 / 30}); p = {x: r.x, y: r.y, heading: r.heading}; asked = !!r.ask;} return {p, asked};};
+  for (const [label, roadSet] of [['whole ways', whole], ['two-point pieces', pieces]]) {
+    // The view was dragged 40 degrees to the right, 30 m short of the crossroads.
+    const right = walk(roadSet, {x: 0, y: 70, heading: 40}, 30); assert.ok(right.p.x > 30 && Math.abs(right.p.y - 100) < 1 && !right.asked, `${label}: right (${right.p.x.toFixed(0)}, ${right.p.y.toFixed(0)})`);
+    const left = walk(roadSet, {x: 0, y: 70, heading: -40}, 30); assert.ok(left.p.x < -30 && Math.abs(left.p.y - 100) < 1, `${label}: left (${left.p.x.toFixed(0)}, ${left.p.y.toFixed(0)})`);
+    const slight = walk(roadSet, {x: 0, y: 70, heading: 10}, 30); assert.ok(Math.abs(slight.p.x) < .5 && slight.p.y > 130, `${label}: a glance is not a turn`);
+  }
+  // Looking aside in the middle of a long block: no side street within sight, so nothing is remembered.
+  const long = [{name: 'Long Road', highway: 'residential', width: 12, points: [[0, -200], [0, 100], [0, 200]]}, whole[1]];
+  const far = walk(long, {x: 0, y: -150, heading: 40}, 130); assert.ok(Math.abs(far.p.x) < .5 && far.p.y > 150, `straight on (${far.p.x.toFixed(0)}, ${far.p.y.toFixed(0)})`);
+});

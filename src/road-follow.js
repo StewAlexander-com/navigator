@@ -18,7 +18,7 @@ export const FOLLOW = Object.freeze({
   gap: 30,        // metres: the widest break bridged between two pieces of the same named street
   margin: .5,     // metres beyond the half width that still count as the road
   rearm: .3,      // metres inside the surface before an off-road walker counts as back on a road
-  intent: Object.freeze({seconds: 30, metres: 80, byHand: 40})   // how long a tapped turn is remembered; how far a hand turn cancels it
+  intent: Object.freeze({seconds: 30, metres: 80, byHand: 40, lean: 18, sight: 60})   // how long a tapped turn is remembered; how far a hand turn cancels it
 });
 const delta = (a, b) => ((b - a + 540) % 360) - 180;
 const bearing = (a, b) => (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI + 360) % 360;
@@ -136,6 +136,8 @@ function travel(roads, from, dist, side = 0) {
 // road pulled it straight again, and you were carried through the junction: turning needed the key held through
 // nearly a quarter turn, by which time the junction was behind you. Holding the key still steers by hand as
 // before (and cancels the remembered turn once you have turned `intent.byHand` degrees yourself).
+// Turning the view toward a side street that is in sight ahead, by key or by dragging, and then walking forward
+// also takes that street (see `intent.lean`, `intent.sight`). With no side street in sight the road carries on.
 export function followStep(state, roads, from, to, {forward = false, turning = false, turn = 0, dt = 0} = {}) {
   const free = {x: to.x, y: to.y, heading: from.heading}, step = Math.hypot(to.x - from.x, to.y - from.y);
   if (turn) {state.swung = (state.swung || 0) + Math.abs(delta(state.lastHeading ?? from.heading, from.heading)); state.intent = state.swung > FOLLOW.intent.byHand ? null : {side: turn, seconds: FOLLOW.intent.seconds, metres: FOLLOW.intent.metres};}
@@ -163,6 +165,10 @@ export function followStep(state, roads, from, to, {forward = false, turning = f
       if (here.off <= FOLLOW.assist) {
         pos = {road: here.road, i: here.i, t: here.t, dir: here.dir};
         lateral = (from.x - here.px) * Math.cos(here.along * rad) - (from.y - here.py) * Math.sin(here.along * rad);   // signed, to the right of travel
+        // Looking toward a side street (by key or by dragging the view) and walking forward takes it: the view is
+        // turned `intent.lean` degrees or more off the road, and a road leaves on that side within `intent.sight`.
+        const lean = delta(here.along, from.heading), side = Math.sign(lean);
+        if (Math.abs(lean) >= FOLLOW.intent.lean && travel(roads, pos, FOLLOW.intent.sight, side).turned) state.intent = {side, seconds: FOLLOW.intent.seconds, metres: FOLLOW.intent.sight + 5};
       }
     }
     if (pos) {

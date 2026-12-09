@@ -14,7 +14,7 @@ test('the arrival starts as an aerial view behind and to one side of the spot an
   assert.ok(arrivalView(.1).height < ARRIVAL.height - 3, 'moving from the start: v0.1.71 had fallen 0.8 m of 190 by now');
   // Near the end it runs along the street: low, with distance still to cover.
   const late = arrivalView(.8); assert.ok(late.height < 8 && late.back > 10, `${late.height.toFixed(1)} m up, ${late.back.toFixed(0)} m back`);
-  assert.ok(ARRIVAL.ms >= 1500 && ARRIVAL.ms <= 3500, 'short'); assert.equal(arrivalView(7).height, 1.65); assert.equal(arrivalView(-1).height, ARRIVAL.height);
+  assert.ok(ARRIVAL.ms >= 3500 && ARRIVAL.ms <= 6000, 'unhurried, but not a wait'); assert.equal(arrivalView(7).height, 1.65); assert.equal(arrivalView(-1).height, ARRIVAL.height);
 });
 test('footsteps are two centimetres, fade in and out, and do not rattle at a run', () => {
   const s = {}; let max = 0; for (let k = 0; k < 120; k++) max = Math.max(max, footstep(s, 2.5 / 60, 1 / 60));

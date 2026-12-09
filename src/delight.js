@@ -8,7 +8,7 @@
 // and you face the place you asked for, usually across the street. The approach now comes in ALONG THE ROAD you land
 // on (`approach`, chosen by the page), where there is open air down to street level, and turns to your heading as it
 // lands. With no road under you it falls back to the side-on swing.
-export const ARRIVAL = Object.freeze({ms: 3000, height: 150, back: 150, swing: 32});
+export const ARRIVAL = Object.freeze({ms: 4400, height: 150, back: 150, swing: 32});   // v0.1.76: 4.4 s, was 3.0 s
 const ease = u => .5 - Math.cos(Math.PI * u) / 2;   // moving from the first frame, gentle at both ends
 // The camera during an arrival, u from 0 (aerial) to 1 (standing in the street). Returns how high the eye is, how
 // far behind the landing spot it hangs, how far its bearing is swung to the side (degrees, added to the heading for

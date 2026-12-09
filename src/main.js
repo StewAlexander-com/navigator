@@ -428,6 +428,9 @@ worker.onmessage=({data})=>{
  if(data.bridges){bridges=data.bridges;worldLayer.setBridges(bridges);player.deck=null;}
  if(data.roads){baseRoads=data.roads;roads=cacheRoads?.length?cacheRoads:baseRoads;worldLayer.setRoads(roads);}
  if(explore.arrive&&data.roads){explore.arrive=false;const start=roadStart(baseRoads,player,{face:true});if(start?.moved){Object.assign(player,{x:start.x,y:start.y,heading:start.heading,deck:null});camera();}
+  // v0.1.76: you land looking DOWN THE STREET, not across it at the place you asked for. Of the road's two
+  // directions, the one nearer the place, so it is ahead of you to one side and not behind you.
+  {const on=roadAt(baseRoads,player.x,player.y,player.heading);if(on?.on){player.heading=on.along;camera();}}
   // v0.1.75: start the fly-in here when this message brought the area's building outlines (it normally does). In
   // v0.1.74 the check for a pending fly-in sat above this line, so it was never started by the message that set it,
   // and fired later, at the next map update, mid-walk.

@@ -54,3 +54,53 @@ export function approachBearing(roadAlong, heading) {
 }
 // A stamp's tilt, the same every time for the same place: between -9 and 9 degrees.
 export const stampTilt = id => {let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return (h % 19) - 9;};
+
+// v0.1.74: a survey before landing, and a flight that never passes through a building.
+//
+// SURVEY. The arrival now holds in the air first, circling the landing spot slowly at the aerial distance, so the
+// area can be looked over: its streets, open ground, and what stands where. Any key or a tap starts the landing;
+// left alone it lands by itself after `max` seconds.
+export const SURVEY = Object.freeze({rate: 9, max: 14, clearance: 40});
+// The camera while surveying, `seconds` in: on a circle of radius ARRIVAL.back round the spot, `height` up, looking
+// at the spot. `bearing` is the direction from the camera to the spot, in degrees.
+export const surveyView = (seconds, from = 0, height = ARRIVAL.height) => ({bearing: (from + SURVEY.rate * Math.max(0, seconds)) % 360, back: ARRIVAL.back, height});
+// How high to survey from: the usual height, or `clearance` metres above the tallest building near the spot.
+export const surveyHeight = blockers => Math.max(ARRIVAL.height, ...(blockers || []).map(b => (b.height || 0) + SURVEY.clearance));
+
+// CLEARANCE. The page knows the outline and height of every building near the spot. A flight is a list of camera
+// positions; it is clear when none is inside an outline (or within `margin` of one) below that building's top
+// plus `margin`.
+export const CLEAR = Object.freeze({margin: 2.5, samples: 120, step: 1});
+const inside = (ring, x, y) => {let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {const a = ring[i], b = ring[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c;} return c;};
+const near = (ring, x, y, d) => {for (let i = 0; i < ring.length; i++) {const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1e-9, dx * dx + dy * dy))); if (Math.hypot(a[0] + dx * t - x, a[1] + dy * t - y) < d) return true;} return false;};
+export const hits = (point, blockers, margin = CLEAR.margin) => (blockers || []).some(b => point.z < (b.height || 0) + margin && b.ring?.length > 2 && (inside(b.ring, point.x, point.y) || near(b.ring, point.x, point.y, margin)));
+// The camera on the way down: u from 0 (where the survey left it: `from` bearing, `height`) to 1 (standing at the
+// spot). It swings round to the `approach` bearing early, so the low part of the flight is straight along it, and
+// `reach` (0-1) shortens how far back it hangs: 1 is the long glide, 0 comes straight down.
+export function descentView(u, {from = 0, approach = 0, height = ARRIVAL.height, reach = 1} = {}, eye = 1.65) {
+  const v = arrivalView(u, eye), k = 1 - v.back / ARRIVAL.back, turn = ((from - approach + 540) % 360) - 180;
+  return {...v, height: eye + (height - eye) * Math.pow(1 - k, 1.5), back: v.back * (reach + (1 - reach) * Math.pow(1 - k, 4)), bearing: (approach + turn * Math.pow(1 - k, 2) + 360) % 360};
+}
+// The flight as points no more than `step` metres apart: the curve is sampled, and each stretch between samples
+// is filled in, so nothing thinner than the margin can slip between two checks.
+const pathOf = (spot, plan, eye) => {
+  const at = i => {const v = descentView(i / CLEAR.samples, plan, eye), b = v.bearing * Math.PI / 180; return {x: spot.x - Math.sin(b) * v.back, y: spot.y - Math.cos(b) * v.back, z: v.height};}, out = [at(0)];
+  for (let i = 1; i <= CLEAR.samples; i++) {const p = out[out.length - 1], q = at(i), n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) / CLEAR.step)); for (let k = 1; k <= n; k++) out.push({x: p.x + (q.x - p.x) * k / n, y: p.y + (q.y - p.y) * k / n, z: p.z + (q.z - p.z) * k / n});}
+  return out;
+};
+// Chooses the way down from where the survey is (`from` bearing, `height`) to `spot`: the first of these that is
+// clear of every building, in order of how good it looks: along the road you land on (the direction nearer your
+// heading, then the other), then every 30 degrees round, each as a long glide; then the same again coming in
+// steeper; and last, straight down onto the spot, which is a road and so open above. Returns the plan with
+// `clear` (false only if even the straight drop is obstructed, which the page then cuts to).
+export function planDescent(spot, {from = 0, height = ARRIVAL.height, heading = 0, road = null, blockers = []} = {}, eye = 1.65) {
+  const first = approachBearing(road, heading), bearings = [];
+  if (first !== null) bearings.push(first, (first + 180) % 360);
+  for (let k = 0; k < 12; k++) bearings.push((heading + 180 + k * 30) % 360);
+  for (const reach of [1, .55, .25]) for (const approach of bearings) {
+    const plan = {from, approach, height, reach};
+    if (!pathOf(spot, plan, eye).some(p => hits(p, blockers))) return {...plan, clear: true};
+  }
+  const drop = {from, approach: first ?? heading, height, reach: 0};
+  return {...drop, clear: !pathOf(spot, drop, eye).some(p => hits(p, blockers))};
+}

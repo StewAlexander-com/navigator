@@ -39,3 +39,39 @@ test('v0.1.73: the fly-in comes in along the road, from the direction nearer the
   assert.equal(approachBearing(90, 80), 90); assert.equal(approachBearing(90, 250), 270); assert.equal(approachBearing(10, 350), 10); assert.equal(approachBearing(0, 180), 180);
   assert.equal(approachBearing(undefined, 40), null, 'no road: the side-on swing');
 });
+import {SURVEY, surveyView, surveyHeight, descentView, planDescent, hits, CLEAR} from '../src/delight.js';
+const block = (x0, y0, x1, y1, height) => ({ring: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], height});
+const flight = (spot, plan, n = 400) => Array.from({length: n + 1}, (_, i) => {const v = descentView(i / n, plan), b = v.bearing * Math.PI / 180; return {x: spot.x - Math.sin(b) * v.back, y: spot.y - Math.cos(b) * v.back, z: v.height};});
+test('v0.1.74: the survey circles the spot slowly, above everything near, until asked to land', () => {
+  const a = surveyView(0, 90), b = surveyView(10, 90); assert.deepEqual([a.bearing, a.back, a.height], [90, ARRIVAL.back, ARRIVAL.height]); assert.equal(b.bearing, 90 + SURVEY.rate * 10);
+  assert.ok(360 / SURVEY.rate >= 30, 'a full circle takes at least half a minute: a look round, not a spin'); assert.ok(SURVEY.max >= 8 && SURVEY.max <= 20);
+  assert.equal(surveyHeight([]), ARRIVAL.height); assert.equal(surveyHeight([block(0, 0, 10, 10, 30)]), ARRIVAL.height); assert.equal(surveyHeight([block(0, 0, 10, 10, 320)]), 320 + SURVEY.clearance, 'over a skyscraper');
+});
+test('v0.1.74: a point is in a building when inside its outline, or within the margin of it, below its top', () => {
+  const b = [block(10, -5, 30, 5, 20)];
+  assert.equal(hits({x: 20, y: 0, z: 10}, b), true); assert.equal(hits({x: 20, y: 0, z: 30}, b), false, 'above it'); assert.equal(hits({x: 20, y: 0, z: 21}, b), true, 'within the margin of the roof');
+  assert.equal(hits({x: 8.5, y: 0, z: 5}, b), true, 'within the margin of the wall'); assert.equal(hits({x: 0, y: 0, z: 5}, b), false); assert.equal(hits({x: 0, y: 0, z: 5}, []), false);
+});
+test('v0.1.74: the way down never passes through a building, whatever stands round the spot', () => {
+  const spot = {x: 0, y: 0};
+  // An open road running north-south with nothing near: the long glide along it, nearer the heading.
+  const open = planDescent(spot, {from: 40, heading: 10, road: 0, blockers: []}); assert.deepEqual([open.approach, open.reach, open.clear], [0, 1, true]);
+  // A street canyon: 20 m buildings both sides of a 12 m street. Still the glide down the street.
+  const canyon = [block(-60, -200, -6, 200, 20), block(6, -200, 60, 200, 20)], c = planDescent(spot, {from: 250, heading: 90, road: 0, blockers: canyon});
+  assert.equal(c.clear, true); assert.ok(c.approach === 0 || c.approach === 180, 'down the street'); assert.ok(!flight(spot, c).some(p => hits(p, canyon, CLEAR.margin - 1)), 'checked again at 400 points of the true curve');
+  // The street is blocked at one end by a tower: come in from the other end.
+  const tower = [...canyon, block(-6, -120, 6, -20, 90)], t = planDescent(spot, {from: 0, heading: 5, road: 0, blockers: tower});
+  assert.equal(t.clear, true); assert.ok(!flight(spot, t).some(p => hits(p, tower, CLEAR.margin - 1))); assert.notDeepEqual([t.approach, t.reach], [0, 1], 'not the blocked glide');
+  // A courtyard: walls on every side, 6 m from the spot, 25 m tall. Only a steep way in is clear.
+  const yard = [block(-80, 6, 80, 80, 25), block(-80, -80, 80, -6, 25), block(-80, -6, -6, 6, 25), block(6, -6, 80, 6, 25)], y = planDescent(spot, {from: 120, heading: 0, road: null, blockers: yard});
+  assert.equal(y.clear, true); assert.ok(y.reach < 1, 'steeper'); assert.ok(!flight(spot, y).some(p => hits(p, yard, CLEAR.margin - 1)));
+  // Every plan starts where the survey was and ends standing at the spot, looking level.
+  for (const plan of [open, c, t, y]) {const a = descentView(0, plan), z = descentView(1, plan); assert.ok(Math.abs(a.bearing - plan.from) < 1e-6 && a.height === plan.height); assert.deepEqual([z.back, z.height, z.lookHeight], [0, 1.65, 1.65]);}
+  // Random towns: 300 trials of scattered blocks, never a hit.
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let k = 0; k < 300; k++) {
+    const town = Array.from({length: 40}, () => {const x = rnd() * 400 - 200, y = rnd() * 400 - 200, w = 8 + rnd() * 40, d = 8 + rnd() * 40; return block(x, y, x + w, y + d, 4 + rnd() * 80);}).filter(b => !hits({x: 0, y: 0, z: 0}, [b], 5));
+    const plan = planDescent(spot, {from: rnd() * 360, heading: rnd() * 360, road: rnd() < .8 ? rnd() * 360 : null, height: surveyHeight(town), blockers: town});
+    assert.equal(plan.clear, true, `trial ${k}`); assert.ok(!flight(spot, plan, 300).some(p => hits(p, town, CLEAR.margin - 1)), `trial ${k}: clear along the whole flight`);
+  }
+});

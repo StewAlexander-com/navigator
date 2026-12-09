@@ -106,3 +106,17 @@ test('v0.1.56: a house in the results is named by its address',()=>{
  assert.equal(placeChoiceOf({lat:'35.1',lon:'-80.7',name:'',display_name:'104, Elizabeth Lane, Matthews',address:{house_number:'104',road:'Elizabeth Lane',town:'Matthews'}}).name,'104 Elizabeth Lane');
 });
 import {placeChoice as placeChoiceOf} from '../src/places.js';
+test('v0.1.67: going anywhere lands on a named street, however close an unnamed lane is', async () => {
+  const {roadStart: start, START} = await import('../src/places.js');
+  // Setagaya: a 6 m unnamed lane 2 m away, a named street 60 m away.
+  const lane = {name: '', highway: 'residential', width: 6, points: [[2, -50], [2, 50]]}, named = {name: '世田谷通り', highway: 'tertiary', width: 10, points: [[-200, 60], [200, 60]]};
+  const got = start([lane, named], {x: 0, y: 0, heading: 0}, {face: true});
+  assert.equal(got.name, '世田谷通り'); assert.deepEqual([got.x, got.y, got.moved], [0, 60, true]); assert.equal(got.heading, 180, 'facing the place asked for');
+  // Standing on the unnamed lane is not a reason to stay on it; standing on the named street is.
+  assert.equal(start([lane, named], {x: 2, y: 0}).name, '世田谷通り'); assert.equal(start([lane, named], {x: 5, y: 61, heading: 77}).moved, false);
+  // Not a footpath or a motorway, even named; a service road only when it is clearly nearer.
+  const path = {name: 'River Walk', highway: 'footway', width: 3, points: [[-50, 10], [50, 10]]}, motorway = {name: 'M1', highway: 'motorway', width: 20, points: [[-50, 20], [50, 20]]};
+  assert.equal(start([lane, named, path, motorway], {x: 0, y: 0}).name, '世田谷通り');
+  // No named street within reach: the nearest road of any kind, as before.
+  const far = {...named, points: [[-200, START.reach + 40], [200, START.reach + 40]]}; assert.equal(start([lane, far], {x: 0, y: 0}).name, ''); assert.equal(start([lane], {x: 30, y: 0}).moved, true);
+});

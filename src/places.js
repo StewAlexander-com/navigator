@@ -137,8 +137,12 @@ const PATHS = new Set(['footway', 'path', 'pedestrian', 'steps', 'cycleway', 'br
 const FAST = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link']);
 // With `face`, a start moved onto a road looks back at the point asked for (the house, the landmark) when that is
 // 4 to 150 m away, not along the road.
+// v0.1.67: a named street always wins when there is one within `START.reach` metres, however close an unnamed lane
+// is. Before, "named" was worth 15 m, so in a dense block (Setagaya, Tokyo) you started wedged in a 6 m unnamed
+// lane with walls on both sides. Only where no named street is that near does the nearest road of any kind serve.
+export const START = Object.freeze({reach: 250});
 export function roadStart(roads, {x = 0, y = 0, heading = 0} = {}, {face = false} = {}) {
-  let best = null;
+  let best = null, named = null;
   for (const road of roads || []) {
     const p = road.points || [], hw = road.highway || '';
     const penalty = (PATHS.has(hw) ? 80 : 0) + (FAST.has(hw) ? 40 : 0) + (hw === 'service' ? 12 : 0) + (road.name ? 0 : 15);
@@ -148,8 +152,12 @@ export function roadStart(roads, {x = 0, y = 0, heading = 0} = {}, {face = false
       const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)), px = a[0] + t * dx, py = a[1] + t * dy, d = Math.hypot(x - px, y - py);
       const score = d + penalty;
       if (!best || score < best.score) best = {score, d, px, py, dx, dy, road, path: PATHS.has(hw)};
+      // Named streets you can stand in: not a footpath, not a motorway. A service road counts as 12 m further.
+      const rank = d + (hw === 'service' ? 12 : 0);
+      if (road.name && !PATHS.has(hw) && !FAST.has(hw) && d <= START.reach && (!named || rank < named.score)) named = {score: rank, d, px, py, dx, dy, road, path: false};
     }
   }
+  if (named) best = named;
   if (!best) return null;
   if (!best.path && best.d <= (best.road.width || 6) / 2) return {x, y, heading, moved: false, name: best.road.name || ''};
   const along = (Math.atan2(best.dx, best.dy) * 180 / Math.PI + 360) % 360, diff = Math.abs(((heading - along + 540) % 360) - 180);

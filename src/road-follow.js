@@ -17,7 +17,8 @@ export const FOLLOW = Object.freeze({
   bend: 120,      // degrees: the sharpest turn taken onto a continuing road
   gap: 30,        // metres: the widest break bridged between two pieces of the same named street
   margin: .5,     // metres beyond the half width that still count as the road
-  rearm: .3       // metres inside the surface before an off-road walker counts as back on a road
+  rearm: .3,      // metres inside the surface before an off-road walker counts as back on a road
+  intent: Object.freeze({seconds: 30, metres: 80, byHand: 40})   // how long a tapped turn is remembered; how far a hand turn cancels it
 });
 const delta = (a, b) => ((b - a + 540) % 360) - 180;
 const bearing = (a, b) => (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI + 360) % 360;
@@ -87,12 +88,32 @@ function continuation(roads, from, end, heading) {
 }
 // Move `dist` metres along the centre line from {road, i, t, dir}: across vertices, round a closed way, and onto
 // the continuing road at an end. Returns the new place with its point and direction; `ended` at a dead end.
-function travel(roads, from, dist) {
-  let {road, i, t, dir} = from, left = Math.max(0, dist), ended = false;
+// A side road leaving `at` (a point on the road you are following) on the side asked for: -1 left, +1 right of
+// `heading`, your direction of travel. Of the roads whose centre lines pass through the point, the one whose way out
+// is nearest a square turn to that side (between 25 and 155 degrees). Null when there is none: not a junction.
+function branch(roads, from, at, heading, side) {
+  let best = null;
+  for (const road of roads || []) {
+    const p = road.points; if (road === from || !p || p.length < 2) continue;
+    const l = locate(road, at[0], at[1]); if (!l || l.d > FOLLOW.join) continue;
+    for (const [dir, room] of [[1, 1 - l.t], [-1, l.t]]) {
+      let i = l.i, t = l.t;
+      if (room < 1e-6) {i += dir; t = dir > 0 ? 0 : 1; if (i < 0 || i >= p.length - 1) continue;}
+      const turn = delta(heading, dir > 0 ? bearing(p[i], p[i + 1]) : bearing(p[i + 1], p[i])) * side;
+      if (turn < 25 || turn > 155) continue;
+      const score = Math.abs(turn - 90); if (!best || score < best.score) best = {score, road, i, t, dir};
+    }
+  }
+  return best;
+}
+function travel(roads, from, dist, side = 0) {
+  let {road, i, t, dir} = from, left = Math.max(0, dist), ended = false, turned = false;
   for (let guard = 0; guard < 400 && left > 1e-9; guard++) {
     const p = road.points, a = p[i], b = p[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]), room = (dir > 0 ? 1 - t : t) * len;
     if (left <= room && len > 0) {t += dir * left / len; left = 0; break;}
     left -= room;
+    // At a corner point of the road, with a turn asked for: take the side road there, if there is one.
+    if (side && !turned) {const next = branch(roads, road, dir > 0 ? b : a, dir > 0 ? bearing(a, b) : bearing(b, a), side); if (next) {({road, i, t, dir} = next); turned = true; continue;}}
     const ni = i + dir;
     if (ni >= 0 && ni < p.length - 1) {i = ni; t = dir > 0 ? 0 : 1; continue;}
     if (closed(road)) {i = dir > 0 ? 0 : p.length - 2; t = dir > 0 ? 0 : 1; continue;}
@@ -101,14 +122,26 @@ function travel(roads, from, dist) {
     ({road, i, t, dir} = next);
   }
   const a = road.points[i], b = road.points[i + 1];
-  return {road, i, t, dir, x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, along: dir > 0 ? bearing(a, b) : bearing(b, a), ended};
+  return {road, i, t, dir, x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, along: dir > 0 ? bearing(a, b) : bearing(b, a), ended, turned};
 }
 // One movement step. `state` ({off, road, pos, lateral}) is kept by the page. `from` is where you stand ({x, y, heading}), `to`
 // where the keys would take you ({x, y}); `forward`: moving forward with no sideways input; `turning`: a turn key
 // is held or the view is being dragged. Returns {x, y, heading} to apply, plus `ask: {x, y, heading}` (where "No"
 // puts you) when the step would leave the road, or `rejoined: road` when an off-road walker steps back onto one.
-export function followStep(state, roads, from, to, {forward = false, turning = false, dt = 0} = {}) {
-  const free = {x: to.x, y: to.y, heading: from.heading};
+// `turn` is -1 or +1 while the left or right turn key is held (0 otherwise).
+//
+// TURNING AT A JUNCTION (v0.1.78). A tap on a turn key while you walk a road means "take the next left / right":
+// it is remembered for `intent.seconds` or `intent.metres`, whichever ends first, and the next junction with a road
+// on that side is taken; the view swings into it as you go round. Until v0.1.78 a tap only nudged the view, the
+// road pulled it straight again, and you were carried through the junction: turning needed the key held through
+// nearly a quarter turn, by which time the junction was behind you. Holding the key still steers by hand as
+// before (and cancels the remembered turn once you have turned `intent.byHand` degrees yourself).
+export function followStep(state, roads, from, to, {forward = false, turning = false, turn = 0, dt = 0} = {}) {
+  const free = {x: to.x, y: to.y, heading: from.heading}, step = Math.hypot(to.x - from.x, to.y - from.y);
+  if (turn) {state.swung = (state.swung || 0) + Math.abs(delta(state.lastHeading ?? from.heading, from.heading)); state.intent = state.swung > FOLLOW.intent.byHand ? null : {side: turn, seconds: FOLLOW.intent.seconds, metres: FOLLOW.intent.metres};}
+  else state.swung = 0;
+  if (!turn && state.intent) {state.intent.seconds -= dt; state.intent.metres -= step; if (state.intent.seconds <= 0 || state.intent.metres <= 0) state.intent = null;}
+  state.lastHeading = from.heading;
   if (state.off) {
     const at = roadAt(roads, to.x, to.y, from.heading);
     if (at?.on && at.d <= at.half - FOLLOW.rearm) {state.off = false; state.road = at.road; state.pos = null; return {...free, rejoined: at.road};}
@@ -134,7 +167,7 @@ export function followStep(state, roads, from, to, {forward = false, turning = f
     }
     if (pos) {
       // Along the curve by the distance the step covers; the sideways offset decays and is carried round the bend.
-      const next = travel(roads, pos, Math.hypot(to.x - from.x, to.y - from.y));
+      const next = travel(roads, pos, step, state.intent?.side || 0); if (next.turned) state.intent = null;
       lateral *= Math.exp(-dt / FOLLOW.settle);
       const x = next.x + Math.cos(next.along * rad) * lateral, y = next.y - Math.sin(next.along * rad) * lateral;
       // Heading: toward a point a few metres further along the curve.

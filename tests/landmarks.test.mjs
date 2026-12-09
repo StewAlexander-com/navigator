@@ -94,3 +94,8 @@ test('v0.1.82: a point inside a building that names it a stage makes it one; oth
   assert.equal(shapeFromPlaces([stage, cafe, plain, big, church, {area: 50, style: {}}]), 1);
   assert.equal(stage.style.shape, 'stage'); assert.equal(stage.style.tagged, false); assert.equal(cafe.style.shape, undefined); assert.equal(plain.style.shape, undefined); assert.equal(big.style.shape, undefined); assert.equal(church.style.shape, 'church');
 });
+
+test('v0.1.83: the name of any single named point inside the building counts, not only a landmark or food place', () => {
+  const stage = {area: 239, heightDefault: true, style: {kind: 1}, poi: {name: 'Rowena Stage', count: 1, type: 'stage'}}, several = {area: 239, style: {kind: 0}, poi: {name: 'Rowena Stage', count: 3, type: ''}};
+  assert.equal(shapeFromPlaces([stage, several]), 1); assert.equal(stage.style.shape, 'stage'); assert.equal(several.style.shape, undefined, 'one of several tenants does not define the building');
+});

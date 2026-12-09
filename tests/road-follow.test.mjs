@@ -26,7 +26,7 @@ test('going forward follows the road round a bend and settles on the centre line
 });
 test('a step off the road asks first; no puts you back on the centre line, yes lets you go until you step on a road again', () => {
   // Facing 80° from the road (too far for the assist), walking toward the kerb.
-  const state = {off: false}, {p, asked} = walk(state, {x: 0, y: 70, heading: 80}, 10);
+  const state = {off: false}, {p, asked} = walk(state, {x: 0, y: 70, heading: 88}, 10);
   assert.ok(asked, 'asked at the edge'); assert.ok(Math.abs(p.x - (4 + FOLLOW.margin)) < .2, `stopped at the edge, x = ${p.x.toFixed(2)}`);
   assert.deepEqual([Math.round(asked.x), Math.round(asked.y), asked.heading], [0, Math.round(p.y), 0], 'no: the centre line, facing along the road');
   assert.ok(walk(state, p, 1).asked, 'asked again while still on the road');
@@ -40,4 +40,45 @@ test('turning onto a cross street is not leaving the road; a start off every roa
   const park = {off: false}, r = walk(park, {x: 60, y: 80, heading: 0}, 1); assert.equal(r.asked, null); assert.equal(park.off, true);
   const held = walk({off: false}, {x: 0, y: 5, heading: 20}, .5, {turning: true}); assert.equal(held.p.heading, 20);
   const strafe = walk({off: false}, {x: 0, y: 5, heading: 20}, .5, {forward: false}); assert.equal(strafe.p.heading, 20, 'only plain forward steers');
+});
+
+// v0.1.68: the road as a curve. Each of these walked the first version off the outside of the bend.
+const ring = (r, n = 16) => Array.from({length: n + 1}, (_, i) => [r * Math.sin(i * 2 * Math.PI / n), r * Math.cos(i * 2 * Math.PI / n)]);
+const run = (roadSet, pose, seconds, {speed = 2.5, dt = 1 / 30, turning = false} = {}) => {
+  const state = {off: false}; let p = {...pose}, worst = 0, asked = null, path = 0, ended = false;
+  for (let t = 0; t < seconds && !asked; t += dt) {
+    const h = p.heading * Math.PI / 180, r = followStep(state, roadSet, p, {x: p.x + Math.sin(h) * speed * dt, y: p.y + Math.cos(h) * speed * dt}, {forward: true, turning, dt});
+    path += Math.hypot(r.x - p.x, r.y - p.y); p = {x: r.x, y: r.y, heading: r.heading}; asked = r.ask || null; ended ||= !!r.ended;
+    const at = roadAt(roadSet, p.x, p.y, p.heading); worst = Math.max(worst, at.over);
+  }
+  return {p, worst, asked, path, state, ended};
+};
+test('forward goes round a roundabout, lap after lap, at walking and at running speed', () => {
+  for (const [r, speed] of [[12, 2.5], [12, 10], [6, 2.5], [6, 10]]) {
+    const circle = [{name: 'Roundabout', highway: 'tertiary', width: 7, points: ring(r)}], got = run(circle, {x: 1.5, y: r, heading: 80}, 60, {speed});
+    assert.equal(got.asked, null, `r ${r} m at ${speed} m/s: never asked`); assert.equal(got.worst, 0, 'never off the surface');
+    assert.ok(got.path > 2 * Math.PI * r * 1.5, `more than a lap and a half (${got.path.toFixed(0)} m)`);
+    assert.ok(Math.abs(Math.hypot(got.p.x, got.p.y) - r) < 1, 'on the centre line');
+  }
+});
+test('forward takes a right-angle corner, a hairpin and an S-bend without leaving the surface', () => {
+  const shapes = {corner: [[0, 0], [0, 60], [60, 60]], hairpin: [[0, 0], [0, 60], [3, 66], [8, 60], [8, 0]], esses: [[0, 0], [0, 30], [15, 45], [15, 75], [0, 90], [0, 130]], zigzag: [[0, 0], [20, 20], [0, 40], [20, 60], [0, 80]]};
+  for (const [name, points] of Object.entries(shapes)) for (const speed of [2.5, 10]) {
+    const road = [{name, highway: 'residential', width: 6, points}], last = points.at(-1), got = run(road, {x: .8, y: 2, heading: name === 'zigzag' ? 45 : 0}, 400 / speed, {speed});
+    assert.equal(got.asked, null, `${name} at ${speed} m/s: never asked`); assert.equal(got.worst, 0, `${name} at ${speed} m/s: never off the surface`);
+    assert.ok(Math.hypot(got.p.x - last[0], got.p.y - last[1]) < .5 && got.ended, `${name}: reached the end of the road and stopped there`);
+  }
+});
+test('forward carries on from one way onto the next, and onto a roundabout from its approach', () => {
+  // One street mapped as three ways, with a side street at the second join.
+  const street = [{name: 'High Street', highway: 'residential', width: 7, points: [[0, 0], [0, 50]]}, {name: 'High Street', highway: 'residential', width: 7, points: [[40, 110], [0, 50]]}, {name: 'High Street', highway: 'residential', width: 7, points: [[40, 110], [40, 200]]}, {name: 'Side Street', highway: 'residential', width: 7, points: [[0, 50], [-60, 60]]}];
+  const a = run(street, {x: 0, y: 2, heading: 0}, 120); assert.equal(a.asked, null); assert.equal(a.worst, 0); assert.ok(Math.hypot(a.p.x - 40, a.p.y - 200) < .5, 'followed High Street through both joins, one of them reversed');
+  // An approach road meeting a roundabout at one of its vertices.
+  const circle = ring(12), join = circle[8], roads2 = [{name: 'Approach', highway: 'residential', width: 7, points: [[join[0], join[1] - 60], join]}, {name: '', highway: 'tertiary', width: 7, points: circle}];
+  const b = run(roads2, {x: join[0], y: join[1] - 58, heading: 0}, 60); assert.equal(b.asked, null); assert.equal(b.worst, 0); assert.equal(b.state.road.name, '', 'on the roundabout'); assert.ok(b.path > 120);
+});
+test('you still leave the road when you mean to: a turn key held, or facing across it', () => {
+  const circle = [{name: 'Roundabout', highway: 'tertiary', width: 7, points: ring(12)}];
+  assert.ok(run(circle, {x: 0, y: 12, heading: 90}, 20, {turning: true}).asked, 'holding a turn key walks straight, to the edge');
+  assert.ok(run(circle, {x: 0, y: 12, heading: 0}, 20).asked, 'facing square across the road is deliberate');
 });

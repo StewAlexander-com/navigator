@@ -214,3 +214,17 @@ export async function fetchInfo(id, signal, fetcher = fetch) {
   const element = (await response.json()).elements?.[0];
   return {tags: element?.tags || {}, url: `https://www.openstreetmap.org/${type}/${ref}`};
 }
+
+// Every building and building part near (x, y) with its EXACT outline and its height (v0.1.77), for the arrival
+// flight's clearance check. `occluders` above is not fit for that: it simplifies each outline to at most twelve
+// points, which is fine for deciding whether a label is hidden and can be metres out round a large or complex
+// block. Nothing is left out for being low: a kiosk is still something to fly into.
+export function solids(buildings, parts, x, y, radius = 260) {
+  const out = [];
+  for (const b of [...(buildings || []), ...(parts || [])]) {
+    const [a0, c0, a1, c1] = b.bounds, ring = b.rings?.[0];
+    if (!ring || ring.length < 3 || Math.hypot(Math.max(a0 - x, 0, x - a1), Math.max(c0 - y, 0, y - c1)) > radius) continue;
+    out.push({ring, height: b.height || 0});
+  }
+  return out;
+}

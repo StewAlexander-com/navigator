@@ -103,3 +103,11 @@ test('noise limits: strict landmarks, food within 85 m, at most LABELS.special s
  assert.deepEqual(visibleLabels(namedAnchors(two,0,0),occluders(two,0,0),{x:6,y:0,heading:90}).map(x=>x.name),['A'],'B is behind the camera');
  assert.deepEqual(infoRows({cuisine:'mexican;tacos',opening_hours:'Mo-Fr 08:00-20:00; Sa 09:00-15:00'}).slice(0,2),[['Cuisine','mexican, tacos'],['Hours','Mo-Fr 08:00-20:00 · Sa 09:00-15:00']]);
 });
+test('v0.1.77: the flight\'s clearance uses exact outlines, of buildings and parts, low ones included', async () => {
+  const {solids, occluders} = await import('../src/building-labels.js');
+  const ring = Array.from({length: 40}, (_, i) => {const a = i * Math.PI / 20, r = i % 2 ? 30 : 22; return [r * Math.cos(a), r * Math.sin(a)];});
+  const b = {id: 'way/1', rings: [ring], bounds: [-30, -30, 30, 30], height: 60}, kiosk = {id: 'way/2', rings: [[[40, 0], [43, 0], [43, 3], [40, 3]]], bounds: [40, 0, 43, 3], height: 2.2}, part = {rings: [[[0, 0], [5, 0], [5, 5], [0, 5]]], bounds: [0, 0, 5, 5], height: 90, part: true}, far = {id: 'way/3', rings: [[[900, 0], [910, 0], [910, 10], [900, 10]]], bounds: [900, 0, 910, 10], height: 20};
+  const got = solids([b, kiosk, far], [part], 0, 0);
+  assert.equal(got.length, 3); assert.equal(got[0].ring.length, 40, 'not simplified'); assert.ok(occluders([b], 0, 0)[0].ring.length <= 12, 'the label occluder is');
+  assert.deepEqual(got.map(s => s.height), [60, 2.2, 90]);
+});

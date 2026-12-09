@@ -87,7 +87,7 @@ function travel(roads, from, dist) {
   const a = road.points[i], b = road.points[i + 1];
   return {road, i, t, dir, x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, along: dir > 0 ? bearing(a, b) : bearing(b, a), ended};
 }
-// One movement step. `state` ({off, road}) is kept by the page. `from` is where you stand ({x, y, heading}), `to`
+// One movement step. `state` ({off, road, pos, lateral}) is kept by the page. `from` is where you stand ({x, y, heading}), `to`
 // where the keys would take you ({x, y}); `forward`: moving forward with no sideways input; `turning`: a turn key
 // is held or the view is being dragged. Returns {x, y, heading} to apply, plus `ask: {x, y, heading}` (where "No"
 // puts you) when the step would leave the road, or `rejoined: road` when an off-road walker steps back onto one.
@@ -95,34 +95,42 @@ export function followStep(state, roads, from, to, {forward = false, turning = f
   const free = {x: to.x, y: to.y, heading: from.heading};
   if (state.off) {
     const at = roadAt(roads, to.x, to.y, from.heading);
-    if (at?.on && at.d <= at.half - FOLLOW.rearm) {state.off = false; state.road = at.road; return {...free, rejoined: at.road};}
+    if (at?.on && at.d <= at.half - FOLLOW.rearm) {state.off = false; state.road = at.road; state.pos = null; return {...free, rejoined: at.road};}
     return free;
   }
-  // The road you are following keeps you while you are still on it and facing along it: a side street leaving at a
-  // shallow angle does not capture you. Otherwise, the road under you that you face along.
-  let here = null;
-  if (state.road?.points?.length > 1) {
-    const l = locate(state.road, from.x, from.y), half = halfOf(state.road);
-    if (l && l.d <= half) {
-      const a = state.road.points[l.i], b = state.road.points[l.i + 1], fwd = bearing(a, b), turn = Math.abs(delta(from.heading, fwd)), dir = turn <= 90 ? 1 : -1, off = Math.min(turn, 180 - turn);
-      if (off <= FOLLOW.assist) here = {on: true, d: l.d, half, px: l.px, py: l.py, along: dir > 0 ? fwd : (fwd + 180) % 360, off, over: 0, road: state.road, i: l.i, t: l.t, dir};
+  const rad = Math.PI / 180, pointOf = q => {const a = q.road.points[q.i], b = q.road.points[q.i + 1]; return {x: a[0] + (b[0] - a[0]) * q.t, y: a[1] + (b[1] - a[1]) * q.t, along: q.dir > 0 ? bearing(a, b) : bearing(b, a)};};
+  // Any input that is not plain "forward" is the walker steering: it releases the road (see below).
+  if (!forward || turning) state.pos = null;
+  if (forward && !turning) {
+    // v0.1.69: your place on the curve (which way, which segment, how far along it, which direction) is REMEMBERED
+    // from step to step. v0.1.68 re-derived it from the heading every step; on Lombard Street's switchbacks the
+    // heading lags the road by more than 90° at each reversal, so the direction of travel flipped back and forth and
+    // you stood still, shuffling. Once on a road you now stay on that curve, in that direction, until you steer.
+    let pos = state.pos, lateral = state.lateral || 0;
+    if (pos) {const c = pointOf(pos), ex = c.x + Math.cos(c.along * rad) * lateral, ey = c.y - Math.sin(c.along * rad) * lateral; if (Math.hypot(from.x - ex, from.y - ey) > 2.5) pos = null;}   // moved by something else (a wall, a jump)
+    if (!pos) {
+      const here = roadAt(roads, from.x, from.y, from.heading);
+      if (!here?.on) {state.off = true; state.road = null; state.pos = null; return free;}
+      if (here.off <= FOLLOW.assist) {
+        pos = {road: here.road, i: here.i, t: here.t, dir: here.dir};
+        lateral = (from.x - here.px) * Math.cos(here.along * rad) - (from.y - here.py) * Math.sin(here.along * rad);   // signed, to the right of travel
+      }
+    }
+    if (pos) {
+      // Along the curve by the distance the step covers; the sideways offset decays and is carried round the bend.
+      const next = travel(roads, pos, Math.hypot(to.x - from.x, to.y - from.y));
+      lateral *= Math.exp(-dt / FOLLOW.settle);
+      const x = next.x + Math.cos(next.along * rad) * lateral, y = next.y - Math.sin(next.along * rad) * lateral;
+      // Heading: toward a point a few metres further along the curve.
+      const ahead = travel(roads, next, FOLLOW.look), far = Math.hypot(ahead.x - x, ahead.y - y), want = far > .5 ? bearing([x, y], [ahead.x, ahead.y]) : next.along;
+      state.pos = {road: next.road, i: next.i, t: next.t, dir: next.dir}; state.lateral = lateral; state.road = next.road;
+      return {x, y, heading: from.heading + delta(from.heading, want) * (1 - Math.exp(-dt * FOLLOW.turn)), ...(next.ended ? {ended: true} : {})};
     }
   }
-  here ||= roadAt(roads, from.x, from.y, from.heading);
+  const here = roadAt(roads, from.x, from.y, from.heading);
   // Not on a road to begin with (a start in a park, a place with no roads): nothing to stay on.
   if (!here?.on) {state.off = true; state.road = null; return free;}
   state.road = here.road;
-  if (forward && !turning && here.off <= FOLLOW.assist) {
-    // Along the curve by the distance the step covers.
-    const pos = travel(roads, here, Math.hypot(to.x - from.x, to.y - from.y)), rad = Math.PI / 180;
-    // Sideways offset, signed to the right of travel, decaying toward the centre line and carried round the bend.
-    const lateral = ((from.x - here.px) * Math.cos(here.along * rad) - (from.y - here.py) * Math.sin(here.along * rad)) * Math.exp(-dt / FOLLOW.settle);
-    const x = pos.x + Math.cos(pos.along * rad) * lateral, y = pos.y - Math.sin(pos.along * rad) * lateral;
-    // Heading: toward a point a few metres further along the curve.
-    const ahead = travel(roads, pos, FOLLOW.look), far = Math.hypot(ahead.x - x, ahead.y - y), want = far > .5 ? bearing([x, y], [ahead.x, ahead.y]) : pos.along;
-    state.road = pos.road;
-    return {x, y, heading: from.heading + delta(from.heading, want) * (1 - Math.exp(-dt * FOLLOW.turn)), ...(pos.ended ? {ended: true} : {})};
-  }
   const next = roadAt(roads, to.x, to.y, from.heading);
   if (!next?.on) return {x: from.x, y: from.y, heading: from.heading, ask: {x: here.px, y: here.py, heading: here.along}};
   return free;

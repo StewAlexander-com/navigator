@@ -82,3 +82,20 @@ test('you still leave the road when you mean to: a turn key held, or facing acro
   assert.ok(run(circle, {x: 0, y: 12, heading: 90}, 20, {turning: true}).asked, 'holding a turn key walks straight, to the edge');
   assert.ok(run(circle, {x: 0, y: 12, heading: 0}, 20).asked, 'facing square across the road is deliberate');
 });
+
+test('v0.1.69: switchbacks closer together than the road is wide (Lombard Street) are walked through, not shuffled on', () => {
+  // Eight reversals of about 150 degrees, legs 6 m apart, on a road drawn 14 m wide, so the legs' surfaces overlap.
+  const points = [[0, 0]]; for (let k = 0; k < 8; k++) points.push([k % 2 ? 0 : 24, 6 * (k + 1)]); points.push([0, 60], [0, 120]);
+  const road = [{name: 'Lombard Street', highway: 'residential', width: 14, points}], length = points.slice(1).reduce((sum, p, k) => sum + Math.hypot(p[0] - points[k][0], p[1] - points[k][1]), 0);
+  for (const speed of [2.5, 10]) {
+    const got = run(road, {x: 1, y: .5, heading: 70}, (length + 30) / speed, {speed});
+    assert.equal(got.asked, null, `at ${speed} m/s: never asked`); assert.ok(got.ended && Math.hypot(got.p.x, got.p.y - 120) < .5, `at ${speed} m/s: reached the far end (${got.p.x.toFixed(1)}, ${got.p.y.toFixed(1)})`);
+    assert.ok(got.path > length * .9 && got.path < length * 1.1, `walked the road's length once (${got.path.toFixed(0)} of ${length.toFixed(0)} m)`);
+  }
+});
+test('v0.1.69: a turn key releases the road, and forward then follows it the way you now face', () => {
+  const road = [{name: 'Main', highway: 'residential', width: 8, points: [[0, 0], [0, 200]]}], state = {off: false}; let p = {x: 0, y: 50, heading: 0};
+  const step = (opts, heading = p.heading) => {p.heading = heading; const h = p.heading * Math.PI / 180, r = followStep(state, road, p, {x: p.x + Math.sin(h) * .1, y: p.y + Math.cos(h) * .1}, {forward: true, dt: 1 / 30, ...opts}); p = {x: r.x, y: r.y, heading: r.heading}; return r;};
+  for (let k = 0; k < 30; k++) step({}); assert.ok(p.y > 52.9, 'north');
+  step({turning: true}, 180); for (let k = 0; k < 60; k++) step({}); assert.ok(p.y < 50, `turned round and went south (${p.y.toFixed(1)})`);
+});

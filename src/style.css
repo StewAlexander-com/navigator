@@ -73,3 +73,14 @@ a.mini-wrap{display:block;cursor:pointer;text-decoration:none;pointer-events:aut
 /* Enlarged overview (v0.1.55): hover, keyboard focus or a first tap. Sizes win over the phone and short-window rules. */
 a.mini-wrap.big{width:min(300px,78vw)!important;height:min(300px,78vw)!important;z-index:6;border-color:#8afff5;box-shadow:0 8px 30px #0b1d2466,0 0 0 3px #8afff540}
 .mini-scale{text-align:center;white-space:nowrap}
+
+/* Passport stamps (v0.1.71): a rubber stamp on a named place's card, a little crooked, thumped on the first time. */
+.stamp{display:inline-flex;flex-direction:column;gap:2px;margin:2px 0 10px;padding:6px 12px;border:2px solid #f0a08a;border-radius:8px;color:#f6b5a2;font-size:11px;letter-spacing:.08em;text-transform:uppercase;transform:rotate(var(--tilt,-5deg));opacity:.9}
+.stamp b{font-size:13px;letter-spacing:.14em}.stamp[hidden]{display:none}
+.stamp.fresh{animation:stamp .45s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes stamp{0%{transform:rotate(var(--tilt,-5deg)) scale(2.4);opacity:0}60%{transform:rotate(var(--tilt,-5deg)) scale(.94);opacity:1}100%{transform:rotate(var(--tilt,-5deg)) scale(1);opacity:.9}}
+#passport-list{list-style:none;margin:12px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;max-height:50vh;overflow:auto}
+#passport-list li{display:flex;flex-direction:column;gap:3px;padding:9px 11px;border:2px solid #f0a08a;border-radius:8px;color:#f6b5a2;transform:rotate(calc(var(--tilt,0deg)/3))}
+#passport-list li b{font-size:13px;letter-spacing:.04em}#passport-list li span{font-size:11px;opacity:.85}#passport-list li button{align-self:flex-start;margin-top:4px;font-size:11px;padding:3px 8px}
+#passport-open{margin:0 0 10px}
+@media(prefers-reduced-motion:reduce){.stamp.fresh{animation:none}}

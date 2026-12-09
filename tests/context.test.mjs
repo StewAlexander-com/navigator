@@ -43,7 +43,7 @@ test('rivers and streams mapped as lines become water strips; culverts stay hidd
 test('countryside: untagged footprints are low homes or sheds, not 12 m glazed blocks; tropical plantations are palms', () => {
   assert.equal(height({building: 'yes'}, {area: 90, countryside: true}), 4);
   assert.equal(height({building: 'yes'}, {area: 600, countryside: true}), 6.5);
-  assert.equal(height({building: 'yes'}, {area: 90}), 12);
+  assert.equal(height({building: 'yes'}, {area: 100}), 12);
   assert.equal(height({building: 'hut'}), 3.5);
   assert.equal(height({building: 'residential'}, {area: 90, countryside: true}), 4, 'a mapped village house tagged residential');
   assert.equal(height({building: 'residential'}, {area: 90}), 6.5);   // v0.1.65: a house-sized residential building is a house anywhere

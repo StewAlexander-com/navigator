@@ -70,6 +70,8 @@ export function buildingShape(tags){
  if(b==='mosque')return 'mosque';
  if(['temple','shrine','pagoda'].includes(b))return ['hindu','jain'].includes(religion)?null:'temple';
  if(tags.amenity==='place_of_worship'&&['yes','building','religious','civic'].includes(b)&&WORSHIP[religion])return WORSHIP[religion];
+ // Mapped as a roof: a carport, a filling-station canopy, a covered court, a shelter (v0.1.82).
+ if(['roof','carport'].includes(b)||(tags.amenity==='shelter'&&['yes','building','shelter'].includes(b)))return 'canopy';
  if(['industrial','warehouse','factory','manufacture','hangar'].includes(b))return 'industrial';
  if(['barn','cowshed','stable'].includes(b))return 'barn';
  if(b==='silo'||tags.man_made==='silo')return 'silo';

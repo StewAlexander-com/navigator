@@ -87,6 +87,8 @@ const centroid = r => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, 
 const inRing = (r, x, y) => {let inside = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {const a = r[j], b = r[i]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;} return inside;};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const MONUMENTS = new Set(['obelisk', 'statue', 'pavilion', 'tower', 'lighthouse', 'arch']);
+// Open structures (v0.1.82): a roof on posts. A carport is small.
+const OPEN = new Set(['canopy', 'stage']);
 function face(emit, a, b, c, code, centre) {
   const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
   let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -214,9 +216,10 @@ export function emitShaped(b, emit, segments = 16) {
   if (!shape || b.part || b.hasParts || b.rings.length !== 1 || b.rings[0].length < 3) return false;
   const ring = ccw(b.rings[0]), area = Math.abs(signedArea(ring));
   // Monuments are small: a statue's plinth is a few square metres. Everything else needs a real footprint.
-  if (area < (MONUMENTS.has(shape) ? 2 : 25)) return false;
+  if (area < (MONUMENTS.has(shape) ? 2 : OPEN.has(shape) ? 8 : 25)) return false;
   const box = orientedBox(ring), fill = area / Math.max(1e-6, box.L * box.W), {L, W} = box, h = b.height, tagged = !!b.style.tagged;
   const S = SURFACE, own = b.style.kind || 0;
+  const top = z => {if (!tagged) b.height = z; return z;};
   if (shape === 'church') {
     const rise = Math.min(.6 * W, 12);
     const eave = tagged && h <= 25 ? Math.max(3.5, h - rise) : clamp(W * .55, 5, 14), ridge = eave + rise;
@@ -261,10 +264,38 @@ export function emitShaped(b, emit, segments = 16) {
     walls(emit, ring, 0, eave, wall); ridgeRoof(emit, rect(box.c, box.u, L, W), eave, rise, 0, S.metal, wall);
     return true;
   }
+  // Open structures (v0.1.82): what is mapped as a roof (a carport, a filling-station canopy, a covered court, a
+  // shelter) is a roof on posts you can see and walk under, not a windowed block; a stage is the same with a raised
+  // floor and its two ends closed. Which long side an audience sits on is not in the data, so both are open.
+  if (OPEN.has(shape)) {
+    const stage = shape === 'stage', neat = fill >= .8, q = neat ? rect(box.c, box.u, L, W) : ring, c = centroid(q);
+    const rise = neat ? clamp(W * .12, .3, 2.5) : 0, floor = stage ? .9 : 0;
+    const eave = tagged ? Math.max(floor + 2.2, h - rise) : stage ? clamp(W * .5, 3.4, 6.5) : clamp(W * .32, 2.6, 8);
+    const thick = clamp(W * .035, .18, .5), roofCode = S.metal, frame = stage ? S.timber : S.metal;
+    const piece = (r, z0, z1, code) => {walls(emit, r, z0, z1, code); cap(emit, r, z1, code);};
+    // Posts: one at each corner and along each side so no span is over 7 m, set in from the edge; at most 40.
+    let posts = 0;
+    for (let i = 0; i < q.length && posts < 40; i++) {
+      const a = q[i], bb = q[(i + 1) % q.length], l = Math.hypot(bb[0] - a[0], bb[1] - a[1]); if (l < 1.5 && !neat) continue;
+      const n = Math.max(1, Math.ceil(l / 7));
+      for (let k = 0; k < n && posts < 40; k++, posts++) {
+        const x = a[0] + (bb[0] - a[0]) * k / n, y = a[1] + (bb[1] - a[1]) * k / n, dx = c[0] - x, dy = c[1] - y, d = Math.hypot(dx, dy) || 1;
+        walls(emit, rect([x + dx / d * thick, y + dy / d * thick], box.u, thick, thick), floor, eave, frame);
+      }
+    }
+    if (stage) {
+      piece(q, 0, floor, S.concrete);
+      // The two ends (the short sides) are walls; the long sides stay open.
+      if (neat) for (const s of [-1, 1]) {const m = [box.c[0] + box.u[0] * s * (L / 2 - .15), box.c[1] + box.u[1] * s * (L / 2 - .15)]; walls(emit, rect(m, box.u, .3, W), floor, eave, S.masonry);}
+    }
+    if (rise) {const o = clamp(W * .06, .3, 1), over = rect(box.c, box.u, L + 2 * o, W + 2 * o); under(emit, over, eave, roofCode); ridgeRoof(emit, over, eave, rise, 0, roofCode, roofCode);}
+    else {under(emit, q, eave, roofCode); piece(q, eave, eave + .25, roofCode);}
+    top(eave + (rise || .25));
+    return true;
+  }
   // Landmarks (v0.1.55). What a place is comes from its OSM tags, its Wikidata class or a word in its name
   // (building-style.js, landmarks.js); the massing here is a type, not a likeness. Where no height is tagged the
   // shape sets its own from the footprint and records it on the building, so labels and sight lines use it too.
-  const top = z => {if (!tagged) b.height = z; return z;};
   if (shape === 'pavilion') {
     // A kiosk, gazebo or small shrine: low walls under a tent roof with deep eaves. Magellan's Cross in Cebu is one.
     const eave = tagged ? Math.max(2.4, h * .55) : clamp(W * .42, 2.8, 5.5), rise = tagged ? Math.max(1, h - eave) : clamp(W * .4, 1.5, 6), o = clamp(W * .1, .4, 1.4), c = centroid(ring);

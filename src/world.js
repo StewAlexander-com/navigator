@@ -71,6 +71,7 @@ export const hasHeightTag = tags => Number.isFinite(parseFloat(String(tags.heigh
 // In the countryside or a town (context.js) an untagged generic footprint is one storey (4 m) up to 120 m², otherwise
 // 6.5 m: a small town's main street is not a row of 12 m blocks, and its taller buildings usually carry levels tags.
 // `lowRise`: the square is in the tropics, where an ordinary house is one storey (two when its footprint is large).
+const TALL = new Set(['tower', 'water_tower', 'bell_tower', 'clock_tower', 'campanile', 'minaret', 'lighthouse', 'chimney', 'silo', 'windmill', 'church', 'cathedral', 'chapel', 'basilica', 'mosque', 'temple', 'shrine', 'pagoda', 'transformer_tower', 'storage_tank', 'gasometer', 'obelisk', 'monument', 'statue', 'triumphal_arch', 'city_gate', 'gatehouse', 'castle', 'fort']);
 export function height(tags, {residential = false, area = Infinity, countryside = false, lowRise = false} = {}) {
   const raw = String(tags.height || '');
   const explicit = parseFloat(raw) * (/ft|feet|'/.test(raw) ? 0.3048 : 1);
@@ -83,7 +84,15 @@ export function height(tags, {residential = false, area = Infinity, countryside 
   // A house-sized `building=residential` is a house (building-style.js), at a house's height, not 12 m.
   const smallHome = tags.building === 'residential' && area <= 250 ? (low ?? 6.5) : null;
   const typed = lowRise && ['house', 'detached', 'semidetached_house', 'bungalow', 'hut', 'cabin'].includes(tags.building) ? low : null;
-  return Math.min(180, Math.max(3, Number.isFinite(explicit) ? explicit : Number.isFinite(levels) ? levels * 3.2 : rural || typed || smallHome || fallback[tags.building] || small || 12));
+  if (Number.isFinite(explicit) || Number.isFinite(levels)) return Math.min(180, Math.max(3, Number.isFinite(explicit) ? explicit : levels * 3.2));
+  // v0.1.82: a default is a guess, and a guess should fit the footprint. A 66 m² `building=school` is one room, not
+  // the 12 m block the type default gave it. Without a stated height no building is guessed taller than 1.2 times
+  // the side of a square of its area (never under 4 m), and where houses are single-storey (`lowRise`) a small
+  // building of any type is too. Types that are tall by nature keep their own rules.
+  const guess = rural || typed || smallHome || fallback[tags.building] || small || 12;
+  if (TALL.has(tags.building) || tags.man_made || !Number.isFinite(area)) return Math.min(180, Math.max(3, guess));
+  const fit = Math.max(4, 1.2 * Math.sqrt(area)), local = lowRise ? (area <= 150 ? 3.4 : area <= 400 ? 6.2 : Infinity) : Infinity;
+  return Math.min(180, Math.max(3, Math.min(guess, fit, local)));
 }
 // True when OSM tags carry more than a name (address, type, levels, dates…); read by the building pills' ⓘ button.
 const INFO_TAGS=['addr:housenumber','addr:housename','addr:street','addr:block','addr:block_number','building:levels','height','start_date','architect','operator','website','wikipedia','wikidata','description','amenity','shop','office','tourism','heritage','opening_hours','building:use'];

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {landmarkShape, shapeFromEntity, shapeFromText, enrichLandmarks} from '../src/landmarks.js';
+import {landmarkShape, shapeFromEntity, shapeFromText, enrichLandmarks, shapeFromPlaces} from '../src/landmarks.js';
 import {buildingStyle} from '../src/building-style.js';
 import {miniLabels, MINI} from '../src/minimap.js';
 
@@ -87,4 +87,10 @@ test('v0.1.61: parts take their stated material, and a dome roof is a dome', () 
   const g = buildGeometry(world), t = tops(g); assert.ok(Math.abs(t.top - 60) < .01, `dome top ${t.top}`); assert.deepEqual(t.codes, [36, 41, 43]);
   // A dome: many faces of different slopes at the top, not four.
   const slopes = new Set(); for (let i = 0; i < g.normal.length / 3; i++) if (g.style[i * 2] === 36) slopes.add(Math.round(g.normal[i * 3 + 2] * 10)); assert.ok(slopes.size >= 4, `${slopes.size} slopes`);
+});
+
+test('v0.1.82: a point inside a building that names it a stage makes it one; other names and shopfronts are left alone', () => {
+  const stage = {area: 239, heightDefault: true, style: {kind: 0}, place: {name: 'Rowena Stage'}}, cafe = {area: 120, style: {kind: 3, storefront: true}, place: {name: 'Main Stage'}}, plain = {area: 100, style: {kind: 0}, place: {name: 'Rowena Bakery'}}, big = {area: 5000, style: {kind: 0}, place: {name: 'City Stage'}}, church = {area: 200, style: {kind: 6, shape: 'church'}, place: {name: 'Chapel Stage'}};
+  assert.equal(shapeFromPlaces([stage, cafe, plain, big, church, {area: 50, style: {}}]), 1);
+  assert.equal(stage.style.shape, 'stage'); assert.equal(stage.style.tagged, false); assert.equal(cafe.style.shape, undefined); assert.equal(plain.style.shape, undefined); assert.equal(big.style.shape, undefined); assert.equal(church.style.shape, 'church');
 });

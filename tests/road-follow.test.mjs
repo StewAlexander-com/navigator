@@ -188,3 +188,22 @@ test('v0.1.79: a signpost name leads onto that street, toward the side the sign 
     assert.equal(streetNamed(roadSet, 'Elm Street', [8.4, 91.6], 0), null); assert.equal(streetNamed(roadSet, 'Cross Street', [8.4, 91.6 - PICK.sign - 20], 0), null, 'too far from the sign');
   }
 });
+
+// v0.1.80: the place in Ottawa where this failed. A driveway runs north-north-west; a parking aisle leaves it to the
+// east-north-east at (-2, 2). Both are 5 m wide.
+test('v0.1.80: turning while standing still, then walking forward, goes the way you turned', () => {
+  const lot = [{name: '', highway: 'service', width: 5, points: [[15, -32], [11, -21], [9, -15], [-2, 2], [-16, 27], [-43, 72]]}, {name: '', highway: 'service', width: 5, points: [[-2, 2], [59, 38], [41, 61]]}];
+  const state = {off: false}; let p = {x: 15, y: -32, heading: 342}, asked = false; const dt = 1 / 30;
+  const walk = seconds => {for (let t = 0; t < seconds && !asked; t += dt) {const h = p.heading * Math.PI / 180, r = followStep(state, lot, p, {x: p.x + Math.sin(h) * 3 * dt, y: p.y + Math.cos(h) * 3 * dt}, {forward: true, turning: false, turn: 0, dt}); p = {x: r.x, y: r.y, heading: r.heading}; asked = !!r.ask;}};
+  walk(10.5); assert.ok(p.y > -8 && p.y < 0, `stopped just short of the aisle (${p.x.toFixed(1)}, ${p.y.toFixed(1)})`);
+  p.heading = 52;   // turned to look down the aisle, standing still: followStep is not called
+  walk(12); assert.equal(asked, false, 'never asked');
+  const dx = 61, dy = 36, off = Math.abs((p.x + 2) * dy - (p.y - 2) * dx) / Math.hypot(dx, dy);
+  assert.ok(p.x > 20 && off < .5, `down the aisle, on its centre line (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${off.toFixed(2)} m off)`); assert.ok(Math.abs(p.heading - 59.4) < 3, `facing along it (${p.heading.toFixed(0)})`);
+  // Turning back the other way while standing still returns you along the aisle, then the driveway is not forced on you.
+  p.heading = 240; walk(4); assert.ok(p.x < 30 && !asked, 'walked back toward the driveway');
+  // And with no turn at all, the driveway carries straight on past the aisle as before.
+  const s2 = {off: false}; let q = {x: 15, y: -32, heading: 342};
+  for (let t = 0; t < 25; t += dt) {const h = q.heading * Math.PI / 180, r = followStep(s2, lot, q, {x: q.x + Math.sin(h) * 3 * dt, y: q.y + Math.cos(h) * 3 * dt}, {forward: true, dt}); q = {x: r.x, y: r.y, heading: r.heading};}
+  assert.ok(q.y > 20 && q.x < -10, `straight on up the driveway (${q.x.toFixed(0)}, ${q.y.toFixed(0)})`);
+});

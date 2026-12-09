@@ -18,6 +18,8 @@ export const FOLLOW = Object.freeze({
   gap: 30,        // metres: the widest break bridged between two pieces of the same named street
   margin: .5,     // metres beyond the half width that still count as the road
   rearm: .3,      // metres inside the surface before an off-road walker counts as back on a road
+  reaim: 2,       // degrees the view may differ from where following left it before the remembered place is dropped
+  faced: Object.freeze({near: 10, along: 30, better: 15}),   // another road counts as the one you face: metres to its line, degrees off it, and how much better than your own
   intent: Object.freeze({seconds: 30, metres: 80, byHand: 40, lean: 18, sight: 60})   // how long a tapped turn is remembered; how far a hand turn cancels it
 });
 const delta = (a, b) => ((b - a + 540) % 360) - 180;
@@ -38,6 +40,21 @@ function locate(road, x, y) {
 // the nearest surface. {on, d (metres from the centre line), half, px, py (centre-line point), along (the road's
 // direction nearest the heading, degrees), off (degrees between the heading and the road), over (metres past the
 // surface), road, i, t, dir (+1 when `along` runs with the way's point order)} or null with no roads.
+// The road, other than `except`, that the view is turned along: its centre line within `faced.near` metres of
+// (x, y) and its direction within `faced.along` degrees of `heading`. Same fields as roadAt, or null.
+function faced(roads, x, y, heading, except) {
+  let best = null;
+  for (const road of roads || []) {
+    const p = road.points; if (road === except || !p || p.length < 2) continue;
+    const l = locate(road, x, y); if (!l || l.d > FOLLOW.faced.near) continue;
+    const fwd = bearing(p[l.i], p[l.i + 1]), turn = Math.abs(delta(heading, fwd)), dir = turn <= 90 ? 1 : -1, off = Math.min(turn, 180 - turn);
+    if (off > FOLLOW.faced.along) continue;
+    // The road must lead on from there the way you look, not end at that point behind you.
+    const room = (dir > 0 ? 1 - l.t : l.t) * Math.hypot(p[l.i + 1][0] - p[l.i][0], p[l.i + 1][1] - p[l.i][1]); if (room < 1) continue;
+    if (!best || off < best.off - 1e-9 || (off === best.off && l.d < best.d)) best = {on: true, d: l.d, half: halfOf(road), px: l.px, py: l.py, along: dir > 0 ? fwd : (fwd + 180) % 360, off, over: 0, road, i: l.i, t: l.t, dir};
+  }
+  return best;
+}
 export function roadAt(roads, x, y, heading = 0) {
   let best = null;
   for (const road of roads || []) {
@@ -157,11 +174,17 @@ export function followStep(state, roads, from, to, {forward = false, turning = f
     // from step to step. v0.1.68 re-derived it from the heading every step; on Lombard Street's switchbacks the
     // heading lags the road by more than 90° at each reversal, so the direction of travel flipped back and forth and
     // you stood still, shuffling. Once on a road you now stay on that curve, in that direction, until you steer.
+    // v0.1.80: the remembered place on the road is only good while the view is where following left it. Turning
+    // while standing still (no step is taken, so nothing else notices) means you have chosen a new direction.
+    if (state.pos && state.heading != null && Math.abs(delta(state.heading, from.heading)) > FOLLOW.reaim) state.pos = null;
     let pos = state.pos, lateral = state.lateral || 0;
     if (pos) {const c = pointOf(pos), ex = c.x + Math.cos(c.along * rad) * lateral, ey = c.y - Math.sin(c.along * rad) * lateral; if (Math.hypot(from.x - ex, from.y - ey) > 2.5) pos = null;}   // moved by something else (a wall, a jump)
     if (!pos) {
-      const here = roadAt(roads, from.x, from.y, from.heading);
+      let here = roadAt(roads, from.x, from.y, from.heading);
       if (!here?.on) {state.off = true; state.road = null; state.pos = null; return free;}
+      // Turned away from the road you stand on, toward another that starts or passes close by and runs the way you
+      // look: that is the one you mean. You slide across onto it as the sideways offset decays.
+      if (here.off > FOLLOW.intent.lean) {const other = faced(roads, from.x, from.y, from.heading, here.road); if (other && other.off < here.off - FOLLOW.faced.better) here = other;}
       if (here.off <= FOLLOW.assist) {
         pos = {road: here.road, i: here.i, t: here.t, dir: here.dir};
         lateral = (from.x - here.px) * Math.cos(here.along * rad) - (from.y - here.py) * Math.sin(here.along * rad);   // signed, to the right of travel
@@ -182,7 +205,8 @@ export function followStep(state, roads, from, to, {forward = false, turning = f
       // you are never left standing with the key held down.
       if (next.ended && Math.hypot(next.x - pointOf(pos).x, next.y - pointOf(pos).y) < 1e-6) {state.pos = null; return followStep(state, roads, from, to, {forward, turning: true, dt});}
       state.pos = {road: next.road, i: next.i, t: next.t, dir: next.dir}; state.lateral = lateral; state.road = next.road;
-      return {x, y, heading: from.heading + delta(from.heading, want) * (1 - Math.exp(-dt * FOLLOW.turn)), ...(next.ended ? {ended: true} : {})};
+      state.heading = from.heading + delta(from.heading, want) * (1 - Math.exp(-dt * FOLLOW.turn));
+      return {x, y, heading: state.heading, ...(next.ended ? {ended: true} : {})};
     }
   }
   const here = roadAt(roads, from.x, from.y, from.heading);

@@ -391,7 +391,7 @@ worker.onmessage=({data})=>{
   if(verdict){indoor.verdict=verdict;indoor.misses=0;}else if(++indoor.misses>=INDOOR.holdFixes)indoor.verdict=null;
   showIndoor();return;
  }
- if(data.type==='labels'){if(ready&&data.labels){for(const slot of labels.slots.values())slot.el.remove();labels.slots.clear();labels.anchors=data.labels.anchors;labels.blockers=data.labels.blockers;labels.addresses=data.labels.addresses||null;labels.measured=data.labels.measured||null;labels.pose=null;syncBuildingPills(true);}return;}
+ if(data.type==='labels'){if(ready&&data.labels){for(const slot of labels.slots.values())slot.el.remove();labels.slots.clear();labels.anchors=data.labels.anchors;labels.blockers=data.labels.blockers;labels.addresses=data.labels.addresses||null;labels.measured=data.labels.measured||null;labels.pose=null;syncBuildingPills(true);if(pendingFly){pendingFly=false;flyIn();}}return;}
  if(data.type==='extras'){if(ready&&data.extras){worldLayer.setSurfaces(data.extras.surfaces);worldLayer.setTrees(data.extras.trees);metrics.extras={areas:data.extras.areaCount,trees:data.extras.treeCount,mapped:data.extras.mappedTrees};}return;}
  if(data.type==='progress'){
   if(data.task==='prefetch'?data.id===gps.prefetchId:data.id===requestId)updateProgress(data.task==='prefetch'?'prefetch':'area',{bytes:data.bytes??null,total:data.total??null,detail:PHASES[data.phase]??''});
@@ -427,7 +427,11 @@ worker.onmessage=({data})=>{
  if(pendingFly){pendingFly=false;flyIn();}
  if(data.bridges){bridges=data.bridges;worldLayer.setBridges(bridges);player.deck=null;}
  if(data.roads){baseRoads=data.roads;roads=cacheRoads?.length?cacheRoads:baseRoads;worldLayer.setRoads(roads);}
- if(explore.arrive&&data.roads){explore.arrive=false;const start=roadStart(baseRoads,player,{face:true});if(start?.moved){Object.assign(player,{x:start.x,y:start.y,heading:start.heading,deck:null});camera();}pendingFly=true;}
+ if(explore.arrive&&data.roads){explore.arrive=false;const start=roadStart(baseRoads,player,{face:true});if(start?.moved){Object.assign(player,{x:start.x,y:start.y,heading:start.heading,deck:null});camera();}
+  // v0.1.75: start the fly-in here when this message brought the area's building outlines (it normally does). In
+  // v0.1.74 the check for a pending fly-in sat above this line, so it was never started by the message that set it,
+  // and fired later, at the next map update, mid-walk.
+  if(data.labels)flyIn();else pendingFly=true;}
  if(data.bridges)camera();
  if(data.geometry)worldLayer.setBuildings({...data.geometry,far:data.far});if(data.geometry||data.far)updateDetail(data.geometry,data.far);if(data.extras){worldLayer.setSurfaces(data.extras.surfaces);worldLayer.setTrees(data.extras.trees);metrics.extras={areas:data.extras.areaCount,trees:data.extras.treeCount,mapped:data.extras.mappedTrees};}metrics.stream=data.stream;lastBuild=[data.x,data.y];lastStreamHeading=data.heading;
  if(Math.hypot(player.x-data.x,player.y-data.y)>12){busy=true;worker.postMessage({type:'rebuild',id:++requestId,x:player.x,y:player.y,heading:player.travelBearing??player.heading});}
@@ -565,7 +569,7 @@ $('offroad-dialog').addEventListener('cancel',e=>{e.preventDefault();$('offroad-
 function start(){if(!frameId&&ready){lastTime=performance.now();frameId=requestAnimationFrame(loop);}}
 function stop(){moveHeld=0;if(drag){const id=drag.id;drag=null;if($('map').hasPointerCapture(id))$('map').releasePointerCapture(id);}keys.clear();if(frameId)cancelAnimationFrame(frameId);frameId=0;document.querySelectorAll('.controls button').forEach(b=>b.classList.remove('active'));metrics.fps=null;}
 const supported=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown']);
-addEventListener('keydown',e=>{if(!supported.has(e.code)||$('guide').open||$('place-dialog').open||$('edge-dialog').open||$('offroad-dialog').open||$('gps-dialog').open||$('sun-dialog').open||e.metaKey||e.ctrlKey||e.altKey)return;e.preventDefault();if(arrival?.phase==='survey'){land();return;}keys.add(e.code);start();});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',stop);addEventListener('focus',start);
+addEventListener('keydown',e=>{if(!supported.has(e.code)||$('guide').open||$('place-dialog').open||$('edge-dialog').open||$('offroad-dialog').open||$('gps-dialog').open||$('sun-dialog').open||e.metaKey||e.ctrlKey||e.altKey)return;e.preventDefault();pendingFly=false;if(arrival?.phase==='survey'){land();return;}keys.add(e.code);start();});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',stop);addEventListener('focus',start);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();positioning.pause();roadWorker?.postMessage({type:'pause'});}else{positioning.resume();if(roadCacheEnabled&&!roadHold)roadWorker?.postMessage({type:'resume'});start();}});
 // Long-press on a hold button (or the 3D view) must not open the context menu, start a selection, or fire a click on
 // release that re-triggers the button; the pointer handlers below are the only input path.

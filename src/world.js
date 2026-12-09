@@ -18,7 +18,7 @@ export const LIMITS = Object.freeze({radius: 180, movement: 120, area: 400, area
 // Detail tiers (v0.1.42), game-style: a building is drawn in full (exact footprint, gable, crown), as a `facade`
 // (outer ring simplified to ≤ `facadePoints` corners with a flat top; the shader still paints its windows, so from the
 // street it reads the same), or as its bounding `box`, and dropped only when even a box no longer fits the vertex
-// budget. A flat roof above `hiddenRoof` is never drawn: the highest eye is 1.65 m over a third-layer bridge deck
+// budget. A flat roof above `hiddenRoof` is not drawn from the ground (it is with `aerial`, for the fly-in, v0.1.81): the highest eye is 1.65 m over a third-layer bridge deck
 // (18.2 m), and from below a roof plane is hidden by its own walls. When even boxes would not fit, boxes may take at most
 // `coverage` of the budget so the nearest buildings keep their detail and only the furthest are left out (and reported).
 export const DETAIL = Object.freeze({facadePoints: 10, facadeTolerance: 1.5, box: 30, coverage: .75, hiddenRoof: 1.65 + 3 * BRIDGE.clearance + 6});
@@ -259,7 +259,7 @@ export function towerCrown(b) {
   const penthouse = v !== 0 && box.every(p => pointInRing(setback || r, p[0], p[1])) ? box : null;
   return setback || penthouse ? {setback, penthouse} : null;
 }
-export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
+export function buildGeometry(world, x = 0, y = 0, budget = LIMITS, {aerial = false} = {}) {
   const pos = [], normal = [], uv = [], styles=[], tones=[];let code=0,floor=32,tone=0;
   function triangle(a,b,c,n,ta=[0,0],tb=[0,0],tc=[0,0]) {pos.push(...a,...b,...c); normal.push(...n,...n,...n); uv.push(...ta,...tb,...tc);styles.push(code,floor,code,floor,code,floor);tones.push(tone,tone,tone);}
   // Walls of every ring from z0 to z1 (uv keeps the façade grid continuous with height), then a roof at z1: flat,
@@ -277,7 +277,7 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS) {
     code=b.style?.kind||0;
   }
   function roof(rings, z, rise = 0, at = null, surface = 0) {
-    if (rise <= 0 && z > DETAIL.hiddenRoof) return;
+    if (rise <= 0 && z > DETAIL.hiddenRoof && !aerial) return;
     if (surface) code = surface;
     if (rise > 0 && rings.length === 1) {
       const r = rings[0], cx = at ? at[0] : r.reduce((s, p) => s + p[0], 0) / r.length, cy = at ? at[1] : r.reduce((s, p) => s + p[1], 0) / r.length, apex = [cx, cy, z + rise];
@@ -359,7 +359,7 @@ export function simplifyRing(ring, tolerance = 1.5, maxPoints = 10) {
   }
   return r;
 }
-export function buildImpostors(world, budget = {vertices: 3000, buildings: Infinity}, {tolerance = 1.5, maxPoints = 10} = {}) {
+export function buildImpostors(world, budget = {vertices: 3000, buildings: Infinity}, {tolerance = 1.5, maxPoints = 10, aerial = false} = {}) {
   const pos = [], normal = [], uv = [], styles = [], tones = []; let code = 0, tone = 0;
   const triangle = (a, b, c, n) => {pos.push(...a, ...b, ...c); normal.push(...n, ...n, ...n); uv.push(0,0,0,0,0,0); styles.push(code,32,code,32,code,32); tones.push(tone,tone,tone);};
   let count = 0, fallback = 0;
@@ -367,7 +367,7 @@ export function buildImpostors(world, budget = {vertices: 3000, buildings: Infin
   function prism(ring, roof, z0, z1, rise = 0) {
     if (roof === 'pyramid') {const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length, cy = ring.reduce((s, p) => s + p[1], 0) / ring.length;
       for (let i = 0; i < ring.length; i++) {const a = ring[i], c = ring[(i+1)%ring.length], mx = (a[0]+c[0])/2 - cx, my = (a[1]+c[1])/2 - cy, l = Math.hypot(mx, my, rise) || 1; triangle([...a, z1], [...c, z1], [cx, cy, z1 + rise], [mx/l, my/l, Math.hypot(mx, my)/l]);}}
-    else if (z1 <= DETAIL.hiddenRoof) {const tris = roof || ShapeUtils.triangulateShape(ring.map(p => new Vector2(...p)), []); for (const t of tris) triangle(...t.map(i => [...ring[i], z1]), [0, 0, 1]);}
+    else if (z1 <= DETAIL.hiddenRoof || aerial) {const tris = roof || ShapeUtils.triangulateShape(ring.map(p => new Vector2(...p)), []); for (const t of tris) triangle(...t.map(i => [...ring[i], z1]), [0, 0, 1]);}
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], c = ring[(i + 1) % ring.length], dx = c[0]-a[0], dy = c[1]-a[1], l = Math.hypot(dx, dy);
       if (l < 0.01) continue;

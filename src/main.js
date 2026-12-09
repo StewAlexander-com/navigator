@@ -246,7 +246,7 @@ function renderProgress(){
 const PHASES={downloading:'',parsing:'parsing OSM data',building:'building geometry'};
 // `live` refreshes the fixed LA box; `center` loads a square around (or ahead of) the GPS `fix`, reusing a square the worker
 // already holds unless `fresh`; neither → bundled snapshot.
-function request({live=false,center=null,radius=null,fix=null,fresh=false,lean=false}={}){if(busy)return false;busy=true;$('refresh').disabled=true;worker.postMessage({type:'load',id:++requestId,url:new URL('osm-snapshot.json',document.baseURI).href,live,center,radius,fix,fresh,lean,heading:player.travelBearing??player.heading,x:center?0:player.x,y:center?0:player.y});beginProgress('area',center?'Downloading the OpenStreetMap area around you':live?'Refreshing this area from OpenStreetMap':'Loading the bundled OpenStreetMap area');return true;}
+function request({live=false,center=null,radius=null,fix=null,fresh=false,lean=false}={}){if(busy)return false;busy=true;$('refresh').disabled=true;worker.postMessage({type:'load',aerial:!calm.matches&&positioning.state.mode!=='gps',id:++requestId,url:new URL('osm-snapshot.json',document.baseURI).href,live,center,radius,fix,fresh,lean,heading:player.travelBearing??player.heading,x:center?0:player.x,y:center?0:player.y});beginProgress('area',center?'Downloading the OpenStreetMap area around you':live?'Refreshing this area from OpenStreetMap':'Loading the bundled OpenStreetMap area');return true;}
 // Dynamic resolution (v0.1.42): while moving, a frame interval held above `slowMs` lowers the render scale a step, and
 // one held under `fastMs` raises it back, never above the device (capped at 1.5) or below `min`.
 const RESOLUTION=Object.freeze({max:Math.min(devicePixelRatio,1.5),min:Math.min(devicePixelRatio,.75),step:.25,slowMs:40,fastMs:24,lowerAfterMs:1500,raiseAfterMs:5000});
@@ -313,7 +313,9 @@ map.on('error',e=>{console.error(e.error);notice('The 3D view encountered an err
 map.getCanvas().addEventListener('webglcontextlost',e=>{e.preventDefault();stop();notice('Graphics context lost. Reload the page to restore this area.');});
 // On a bridge deck the eye rides on it; under one it stays on the road below (structures.js).
 // Arrival fly-in and footsteps (delight.js). `arrival` is set when you land somewhere new; `steps` is the walk rhythm.
-const calm=matchMedia('(prefers-reduced-motion: reduce)');let arrival=null,pendingFly=false;const steps={phase:0,level:0,lift:0};
+const calm=matchMedia('(prefers-reduced-motion: reduce)');let arrival=null,pendingFly=false;
+// Seen from above (the arrival), buildings need the tall flat roofs the street view leaves out (world.js, `aerial`).
+const air=()=>!!arrival||pendingFly||!!explore.arrive;const steps={phase:0,level:0,lift:0};
 function camera(){player.deck=standingHeight(bridges,player.x,player.y,player.deck);player.z=player.deck;const h=player.heading*Math.PI/180,z=1.65+(player.z||0)+viewLift+steps.lift;
  if(arrival){
   // Survey, then descent (delight.js). Both look from a point `back` metres from you on `bearing`, `height` up.
@@ -437,7 +439,7 @@ worker.onmessage=({data})=>{
   if(data.labels)flyIn();else pendingFly=true;}
  if(data.bridges)camera();
  if(data.geometry)worldLayer.setBuildings({...data.geometry,far:data.far});if(data.geometry||data.far)updateDetail(data.geometry,data.far);if(data.extras){worldLayer.setSurfaces(data.extras.surfaces);worldLayer.setTrees(data.extras.trees);metrics.extras={areas:data.extras.areaCount,trees:data.extras.treeCount,mapped:data.extras.mappedTrees};}metrics.stream=data.stream;lastBuild=[data.x,data.y];lastStreamHeading=data.heading;
- if(Math.hypot(player.x-data.x,player.y-data.y)>12){busy=true;worker.postMessage({type:'rebuild',id:++requestId,x:player.x,y:player.y,heading:player.travelBearing??player.heading});}
+ if(Math.hypot(player.x-data.x,player.y-data.y)>12){busy=true;worker.postMessage({type:'rebuild',aerial:air(),id:++requestId,x:player.x,y:player.y,heading:player.travelBearing??player.heading});}
  metrics.queryMs=data.ms;
  if(!ready){metrics.firstViewMs=performance.now()-started;ready=true;startRoadCache();showRoadCache();notice('Drag to look. Use the arrows or W A S D to explore, or enable your location.',7000);}
  else if(data.areaLoaded)notice(explore.active&&data.radius?`Exploring ${explore.name}. Use the arrows or W A S D; walk to the edge of the 800 m area to load the next one.`:data.radius?(data.cached?'OpenStreetMap area reused from this session.':`OpenStreetMap area loaded around you (${data.provider}).`):'OpenStreetMap area refreshed for this session.',5000);
@@ -557,7 +559,7 @@ function loop(now){frameId=0;if(!ready||document.hidden)return;const dt=Math.min
   if(hit)reachEdge();else if(edge.asked&&areaEdgeDistance(player.x,player.y,area.bbox,area.origin)>edge.rearm)edge.asked=false;
  }
  camera();
- if(!busy&&(Math.hypot(player.x-lastBuild[0],player.y-lastBuild[1])>12||Math.abs(headingDelta(lastStreamHeading,player.travelBearing??player.heading))>45)){busy=true;worker.postMessage({type:'rebuild',id:++requestId,x:player.x,y:player.y,heading:player.travelBearing??player.heading});}
+ if(!busy&&(Math.hypot(player.x-lastBuild[0],player.y-lastBuild[1])>12||Math.abs(headingDelta(lastStreamHeading,player.travelBearing??player.heading))>45)){busy=true;worker.postMessage({type:'rebuild',aerial:air(),id:++requestId,x:player.x,y:player.y,heading:player.travelBearing??player.heading});}
  if(now-uiTime>200){updateUI();drawMini();uiTime=now;}
  if(keys.size||!settled)frameId=requestAnimationFrame(loop);else{metrics.fps=null;updateUI();drawMini();}
 }
@@ -624,7 +626,7 @@ function endLook(e){if(!drag||e.pointerId!==drag.id)return;const tap=e.type==='p
 for(const event of ['pointerup','pointercancel','lostpointercapture'])$('map').addEventListener(event,endLook);
 $('reset').onclick=()=>{stop();
  if(positioning.state.mode==='gps'){player.pitch=0;if(gps.target){[player.x,player.y]=gps.target;}if(positioning.state.course!==null)player.travelBearing=positioning.state.course;camera();drawMini();updateUI();start();notice(gps.target?'Snapped to the latest GPS fix.':'Waiting for a GPS fix.',2500);return;}
- Object.assign(player,{x:0,y:0,z:0,deck:null,heading:38,pitch:0,travelBearing:null,chevronHeading:null});camera();drawMini();updateUI();if(!busy){busy=true;worker.postMessage({type:'rebuild',id:++requestId,x:0,y:0,heading:player.heading});}notice('Returned to the starting point.',2500);};
+ Object.assign(player,{x:0,y:0,z:0,deck:null,heading:38,pitch:0,travelBearing:null,chevronHeading:null});camera();drawMini();updateUI();if(!busy){busy=true;worker.postMessage({type:'rebuild',aerial:air(),id:++requestId,x:0,y:0,heading:player.heading});}notice('Returned to the starting point.',2500);};
 $('view-mode').onclick=()=>{followCompass=!followCompass;applyMode();start();notice(followCompass?'View follows the compass again.':'Free look: drag or use turn buttons. GPS still moves your position.',4000);};
 function toggleGps(){if(positioning.state.mode==='gps'){followCompass=true;positioning.disable();track.clear();driveLog.origin=null;driveLog.entries.length=0;gps.target=null;gps.rawHeading=null;gps.speed=null;gps.course=null;gps.blend=0;gps.prefetch=null;indoor.verdict=null;indoor.misses=0;showIndoor();[player.x,player.y]=boundedToArea(player.x,player.y,area.bbox,area.origin);camera();drawMini();notice('Location off. Explore by hand up to the edge of the loaded area.',5000);}else{$('guide').close();$('gps-dialog').showModal();}}
 $('gps').onclick=toggleGps;$('gps-toggle').onclick=toggleGps;$('gps-cancel').onclick=()=>$('gps-dialog').close();

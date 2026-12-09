@@ -114,3 +114,52 @@ test('v0.1.70: a street loaded in pieces with a break between them is followed a
   const pieces = [{name: 'Lombard Street', highway: 'residential', width: 8, points: [[0, 0], [0, 40]]}, {name: 'Lombard Street', highway: 'residential', width: 8, points: [[30, 120], [0, 52]]}, {name: 'Other Road', highway: 'residential', width: 8, points: [[0, 46], [60, 46]]}];
   const got = run(pieces, {x: 0, y: 2, heading: 0}, 44); assert.equal(got.asked, null, 'never asked'); assert.ok(got.p.y > 100, `carried on up the street (${got.p.x.toFixed(0)}, ${got.p.y.toFixed(0)})`); assert.equal(got.state.road.name, 'Lombard Street');
 });
+
+// v0.1.78: turning at a junction. A crossroads at (0, 100); the street carries on north.
+const whole = [{name: 'Main Street', highway: 'residential', width: 12, points: [[0, 0], [0, 100], [0, 200]]}, {name: 'Cross Street', highway: 'residential', width: 12, points: [[-150, 100], [0, 100], [150, 100]]}];
+// The same streets as the page holds them: every segment its own two-point road.
+const pieces = [[[0, 0], [0, 50]], [[0, 50], [0, 100]], [[0, 100], [0, 150]], [[0, 150], [0, 200]]].map(points => ({name: 'Main Street', highway: 'residential', width: 12, points})).concat([[[-150, 100], [-75, 100]], [[-75, 100], [0, 100]], [[0, 100], [75, 100]], [[75, 100], [150, 100]]].map(points => ({name: 'Cross Street', highway: 'residential', width: 12, points})));
+// Walk north from (0, 60), tapping a turn key for `tap` seconds starting at `when`. The page turns the view 66 degrees a second while a key is held.
+const drive = (roadSet, {side = 0, when = 2, tap = .15, seconds = 40, speed = 2.5, startY = 60} = {}) => {
+  const state = {off: false}; let p = {x: 0, y: startY, heading: 0}, asked = false; const dt = 1 / 30;
+  for (let t = 0; t < seconds && !asked; t += dt) {
+    const held = side && t >= when && t < when + tap; if (held) p.heading += side * 66 * dt;
+    const h = p.heading * Math.PI / 180, r = followStep(state, roadSet, p, {x: p.x + Math.sin(h) * speed * dt, y: p.y + Math.cos(h) * speed * dt}, {forward: true, turning: !!held, turn: held ? side : 0, dt});
+    p = {x: r.x, y: r.y, heading: r.heading}; asked = !!r.ask;
+  }
+  return {p, asked, state};
+};
+test('v0.1.78: a tap on a turn key takes the next junction that way; without one you go straight on', () => {
+  for (const [label, roadSet] of [['whole ways', whole], ['two-point pieces', pieces]]) {
+    const straight = drive(roadSet); assert.ok(Math.abs(straight.p.x) < .5 && straight.p.y > 140, `${label}: straight on (${straight.p.x.toFixed(0)}, ${straight.p.y.toFixed(0)})`);
+    const right = drive(roadSet, {side: 1}); assert.ok(right.p.x > 30 && Math.abs(right.p.y - 100) < 1, `${label}: right, east along Cross Street (${right.p.x.toFixed(0)}, ${right.p.y.toFixed(0)})`); assert.ok(Math.abs(((right.p.heading % 360) + 360) % 360 - 90) < 4, 'facing east'); assert.equal(right.state.intent, null, 'the turn is used up');
+    const left = drive(roadSet, {side: -1}); assert.ok(left.p.x < -30 && Math.abs(left.p.y - 100) < 1, `${label}: left, west (${left.p.x.toFixed(0)}, ${left.p.y.toFixed(0)})`);
+    assert.equal(right.asked || left.asked || straight.asked, false, 'never asked');
+    // At running speed, tapped a moment before the junction.
+    const fast = drive(roadSet, {side: 1, speed: 10, when: 3, seconds: 12}); assert.ok(fast.p.x > 30 && Math.abs(fast.p.y - 100) < 1, `${label}: at a run (${fast.p.x.toFixed(0)}, ${fast.p.y.toFixed(0)})`);
+  }
+});
+test('v0.1.78: a remembered turn runs out, and steering by hand cancels it', () => {
+  // Tapped 150 m before any junction: forgotten after 80 m, so the junction is passed straight.
+  const long = [{name: 'Long Road', highway: 'residential', width: 12, points: [[0, -200], [0, 100], [0, 200]]}, whole[1]];
+  const early = drive(long, {side: 1, when: 0, startY: -150, seconds: 130}); assert.ok(Math.abs(early.p.x) < .5 && early.p.y > 150, `forgotten (${early.p.x.toFixed(0)}, ${early.p.y.toFixed(0)})`);
+  // A tap with no road on that side at the next junction: straight on, never asked.
+  const tee = [whole[0], {name: 'West Street', highway: 'residential', width: 12, points: [[-150, 100], [0, 100]]}], none = drive(tee, {side: 1}); assert.equal(none.asked, false); assert.ok(Math.abs(none.p.x) < .5 && none.p.y > 140);
+  // Holding the key through a hand turn is steering, not a request: nothing is remembered afterwards.
+  const state = {off: false}; let p = {x: 0, y: 60, heading: 0};
+  for (let k = 0; k < 30; k++) {p.heading += 66 / 30; const h = p.heading * Math.PI / 180, r = followStep(state, whole, p, {x: p.x + Math.sin(h) * .08, y: p.y + Math.cos(h) * .08}, {forward: true, turning: true, turn: 1, dt: 1 / 30}); p = {x: r.x, y: r.y, heading: r.heading};}
+  assert.equal(state.intent, null, 'turned 66 degrees by hand');
+});
+
+test('v0.1.78: looking toward a side street in sight and walking forward takes it; with none in sight the road carries on', () => {
+  const walk = (roadSet, start, seconds) => {const state = {off: false}; let p = {...start}, asked = false; for (let t = 0; t < seconds && !asked; t += 1 / 30) {const h = p.heading * Math.PI / 180, r = followStep(state, roadSet, p, {x: p.x + Math.sin(h) * 2.5 / 30, y: p.y + Math.cos(h) * 2.5 / 30}, {forward: true, turning: false, turn: 0, dt: 1 / 30}); p = {x: r.x, y: r.y, heading: r.heading}; asked = !!r.ask;} return {p, asked};};
+  for (const [label, roadSet] of [['whole ways', whole], ['two-point pieces', pieces]]) {
+    // The view was dragged 40 degrees to the right, 30 m short of the crossroads.
+    const right = walk(roadSet, {x: 0, y: 70, heading: 40}, 30); assert.ok(right.p.x > 30 && Math.abs(right.p.y - 100) < 1 && !right.asked, `${label}: right (${right.p.x.toFixed(0)}, ${right.p.y.toFixed(0)})`);
+    const left = walk(roadSet, {x: 0, y: 70, heading: -40}, 30); assert.ok(left.p.x < -30 && Math.abs(left.p.y - 100) < 1, `${label}: left (${left.p.x.toFixed(0)}, ${left.p.y.toFixed(0)})`);
+    const slight = walk(roadSet, {x: 0, y: 70, heading: 10}, 30); assert.ok(Math.abs(slight.p.x) < .5 && slight.p.y > 130, `${label}: a glance is not a turn`);
+  }
+  // Looking aside in the middle of a long block: no side street within sight, so nothing is remembered.
+  const long = [{name: 'Long Road', highway: 'residential', width: 12, points: [[0, -200], [0, 100], [0, 200]]}, whole[1]];
+  const far = walk(long, {x: 0, y: -150, heading: 40}, 130); assert.ok(Math.abs(far.p.x) < .5 && far.p.y > 150, `straight on (${far.p.x.toFixed(0)}, ${far.p.y.toFixed(0)})`);
+});

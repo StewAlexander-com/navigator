@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {roadAt, followStep, FOLLOW} from '../src/road-follow.js';
+import {roadAt, followStep, FOLLOW, streetTowards, streetNamed, PICK} from '../src/road-follow.js';
 
 // A street running north that bends 45° to the north-east at y = 100, and a cross street at y = 40.
 const roads = [{name: 'Main Street', highway: 'residential', width: 8, points: [[0, 0], [0, 100], [100, 200]]}, {name: 'Cross Street', highway: 'residential', width: 8, points: [[-80, 40], [80, 40]]}];
@@ -162,4 +162,29 @@ test('v0.1.78: looking toward a side street in sight and walking forward takes i
   // Looking aside in the middle of a long block: no side street within sight, so nothing is remembered.
   const long = [{name: 'Long Road', highway: 'residential', width: 12, points: [[0, -200], [0, 100], [0, 200]]}, whole[1]];
   const far = walk(long, {x: 0, y: -150, heading: 40}, 130); assert.ok(Math.abs(far.p.x) < .5 && far.p.y > 150, `straight on (${far.p.x.toFixed(0)}, ${far.p.y.toFixed(0)})`);
+});
+
+// v0.1.79: picking a street. The crossroads above, plus a sidewalk beside Main Street and one in front of Cross Street.
+test('v0.1.79: the street the view is turned toward is offered; your own road, and the sidewalk beside it, are not', () => {
+  for (const [label, roadSet] of [['whole ways', whole], ['two-point pieces', pieces]]) {
+    assert.equal(streetTowards(roadSet, {x: 0, y: 60, heading: 0}), null, `${label}: looking down your own road`);
+    assert.equal(streetTowards(roadSet, {x: 0, y: 60, heading: 8}), null, `${label}: a glance`);
+    const right = streetTowards(roadSet, {x: 0, y: 60, heading: 35}); assert.equal(right?.name, 'Cross Street', label); assert.ok(Math.abs(right.y - 100) < .01 && right.x > 10 && Math.abs(right.heading - 90) < .01, `${label}: entered heading east at (${right.x.toFixed(0)}, ${right.y.toFixed(0)})`);
+    const left = streetTowards(roadSet, {x: 0, y: 60, heading: -35}); assert.ok(left.x < -10 && Math.abs(left.heading - 270) < .01, `${label}: west`);
+    assert.equal(streetTowards(roadSet, {x: 0, y: -40, heading: 35})?.name, undefined, `${label}: out of reach`);
+    // The result is a position followStep carries on from.
+    assert.ok(right.road.points[right.i + 1] && right.t >= 0 && right.t <= 1 && (right.dir === 1 || right.dir === -1));
+  }
+  const walks = [...whole, {name: '', highway: 'footway', width: 2, points: [[9, 0], [9, 90]]}, {name: '', highway: 'footway', width: 2, points: [[9, 92], [150, 92]]}];
+  const got = streetTowards(walks, {x: 0, y: 60, heading: 35}); assert.equal(got.name, 'Cross Street', 'the street behind its sidewalk, and not the sidewalk beside your own road');
+  // A nameless path with no named street behind it is offered as it is; off every road, the first road in view is.
+  const lane = [whole[0], {name: '', highway: 'footway', width: 2, points: [[0, 100], [80, 140]]}], path = streetTowards(lane, {x: 0, y: 70, heading: 40}); assert.equal(path?.highway, 'footway'); assert.equal(path.name, '');
+  assert.equal(streetTowards(whole, {x: 60, y: 60, heading: 0})?.name, 'Cross Street', 'from off the road');
+});
+test('v0.1.79: a signpost name leads onto that street, toward the side the sign stands on', () => {
+  for (const roadSet of [whole, pieces]) {
+    const east = streetNamed(roadSet, 'Cross Street', [8.4, 91.6], 20, {x: 0, y: 60}); assert.ok(Math.abs(east.y - 100) < .01 && Math.abs(east.heading - 90) < .01 && east.distance > 30, 'sign on the right: east');
+    const west = streetNamed(roadSet, 'Cross Street', [-8.4, 91.6], -20); assert.ok(Math.abs(west.heading - 270) < .01, 'sign on the left: west');
+    assert.equal(streetNamed(roadSet, 'Elm Street', [8.4, 91.6], 0), null); assert.equal(streetNamed(roadSet, 'Cross Street', [8.4, 91.6 - PICK.sign - 20], 0), null, 'too far from the sign');
+  }
 });

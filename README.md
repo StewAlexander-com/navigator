@@ -1,12 +1,12 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.78 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.79 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
 - **Go anywhere.** Search a place or a street address (loose spellings work, e.g. "104 Elizabeth Ln"), or use your own location. You always land on a named street when one is within 250 m.
 - **Arrive from the air.** A short survey of the area from above, then a descent checked against every building outline, landing so you look down the street.
-- **Walk the road.** Forward follows the road round any bend. At a junction, tap Left or Right, or look toward the side street, to take it. Leaving the road asks first.
+- **Walk the road.** Forward follows the road round any bend. To take another street, tap its name on a signpost, or turn toward it and press the **Go down …** button that appears on it. Leaving the road asks first.
 - **Buildings as the data describes them.** Real footprints, measured heights where open data has them, houses drawn as houses, and a house style picked from the region (seven looks).
 - **Landmarks as what they are.** Pavilions, obelisks, towers, lighthouses, domes, arches, forts and pagodas get their own shapes instead of office blocks.
 - **Names everywhere.** Street signs, building labels (name, address or type, with inferred ones marked), house numbers filled from open address registers, and an overview circle with readable street names that opens OpenStreetMap.
@@ -14,7 +14,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.78: where sidewalks are mapped as their own paths (midtown Manhattan), a turn can put you on the sidewalk rather than the street, and the street name then reads blank; there is no on-screen sign that a tapped turn is pending; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.79: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -25,7 +25,7 @@ Known limits at v0.1.78: where sidewalks are mapped as their own paths (midtown 
 
 ## Controls
 
-**Walking.** W or Arrow Up walks forward and S or Arrow Down walks back; A and D step sideways; Arrow Left and Right turn; Page Up and Page Down tilt the view; dragging looks around. Touch buttons do the same, and holding a move button speeds up, to 35 mph. On a road, forward follows the road rather than the camera. A tap on Left or Right takes the next junction on that side (remembered for 80 m or 30 seconds); turning the view 18 degrees or more toward a side street within 60 m, then walking forward, takes it too. Stepping off the road's edge opens **Go off road?**: Yes lets you roam, No puts you back on the centre of the road. Recenter restores the starting pose. At the edge of the loaded area you are offered the next 800 m square; the scene is drawn to 180 m.
+**Walking.** W or Arrow Up walks forward and S or Arrow Down walks back; A and D step sideways; Arrow Left and Right turn; Page Up and Page Down tilt the view; dragging looks around. Touch buttons do the same, and holding a move button speeds up, to 35 mph. On a road, forward follows the road rather than the camera. A tap on Left or Right takes the next junction on that side (remembered for 80 m or 30 seconds); turning the view 18 degrees or more toward a side street within 60 m, then walking forward, takes it too. **Picking a street:** tap a street's name on a signpost and you are carried onto that street, facing down it. Or turn the view toward any other street within 70 m: a **Go down …** button appears on it (for a street with no name it asks, e.g. **Go down this unnamed path?**); press it to be carried there, ignore it to stay. Stepping off the road's edge opens **Go off road?**: Yes lets you roam, No puts you back on the centre of the road. Recenter restores the starting pose. At the edge of the loaded area you are offered the next 800 m square; the scene is drawn to 180 m.
 
 **Places.** **Change place** searches places and addresses. Arriving plays the fly-in; any key or tap during the survey lands at once. Tap a building label for its card and an online cross-check; opening a named place's card stamps the passport. Hover or tap the overview circle to enlarge it; it opens OpenStreetMap at the spot.
 
@@ -109,6 +109,19 @@ Per chunk, not per building, so prepared geometry stays cacheable. Chunks within
 Transition: the full-detail shader fades windows, doors, fascias and siding out between 90 and 150 m, and silhouettes use the same lighting with no façade, so crossing the boundary changes outline slightly, not surface. One fog curve now spans 105–294 m (was 63–176 m). Roads keep their 180 m reach and blend into the ground colour from 130 m so no road edge shows in the wider view.
 
 Resource rule: a near chunk that would exceed the 90,000-vertex full-detail budget is downgraded to silhouettes instead of being omitted. Bundled LA at the start pose: 12 full chunks (45 buildings, 5,463 vertices), 20 silhouette chunks (57 buildings, 3,150 vertices, 105 KiB), chunk update 21.6 ms cold / 1.8 ms warm in Node. Silhouettes are the "flat silhouette" option from the brief; textured billboard impostors are not used (they need offscreen rendering per building and add texture memory). OSM supplies no façade data, so distant façade detail is not lost information.
+
+### Picking a street (v0.1.79)
+
+Turning toward a side street and walking forward (v0.1.78) still failed in use. Steering is a poor way to say "that one", so the street is now chosen by pointing at it (`road-follow.js`, `streetNamed`, `streetTowards`):
+
+- **Tap a name on a signpost.** You are carried to that street beside the sign and turned to face down it, toward the side the sign stands on. Forward then follows it.
+- **Turn toward a street.** When the view is turned 15 degrees or more off your own road and another street lies within 70 m along it, a button appears on that street: **Go down W 43rd St**, or for a street with no name **Go down this unnamed path?** (or road, service road, track). Press it to go; ignore it and nothing happens. This is the only way a nameless way can be chosen, since it has no sign.
+
+What counts as "another street": not the one you are on (by name), and not a way running within 25 degrees of it, so the sidewalk beside your own road is never offered. Where a nameless path lies in front of a named street along the view (a sidewalk in front of the street it belongs to), the named street within 12 m behind it is offered instead. Off every road, the first road in view is offered, which is also a quick way back.
+
+The trip is a glide of 0.6 to 2.6 seconds (instant with reduced motion); any movement key stops it. It works in manual mode only: with GPS on, your position is the receiver's.
+
+Limits: the glide is a straight line and does not avoid buildings; "in view" is measured along the centre of the view on the map, not by what is actually visible, so a street behind a building can be offered; a signpost carries two names, and where their blades overlap on screen the nearer blade to the tap wins. `navigatorDiagnostics().pick` reports the offer and the blade positions.
 
 ### Turning at a junction (v0.1.78)
 

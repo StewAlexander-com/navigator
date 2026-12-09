@@ -81,8 +81,11 @@ export function materialSurface(value) {
 export function shapeFromPlaces(buildings) {
   let changed = 0;
   for (const b of buildings || []) {
-    if (!b.place?.name || b.style?.shape || b.style?.storefront || b.part || b.hasParts || (b.area ?? Infinity) > 600) continue;
-    const shape = shapeFromText(b.place.name); if (!OPEN.has(shape)) continue;
+    // The name is on `place` (a food place or landmark point) or on `poi` (any other single named point inside,
+    // v0.1.83: the Rowena Stage point is amenity=stage, which is neither, so v0.1.82 never saw its name).
+    const name = b.place?.name || (b.poi?.count === 1 ? b.poi.name : null);
+    if (!name || b.style?.shape || b.style?.storefront || b.part || b.hasParts || (b.area ?? Infinity) > 600) continue;
+    const shape = shapeFromText(name); if (!OPEN.has(shape)) continue;
     b.style = {...b.style, shape, tagged: !b.heightDefault, source: 'place name'}; changed++;
   }
   return changed;

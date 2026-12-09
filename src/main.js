@@ -14,6 +14,7 @@ import {place, placedRect, overlapCount, intersects, fitPill} from './layout.js'
 import {standingHeight} from './structures.js';
 import {latestRelease,addressArchive} from './overture.js';
 import {followStep,roadAt} from './road-follow.js';
+import {ARRIVAL,arrivalView,footstep,readPassport,stampPassport,stampTilt} from './delight.js';
 import {parseCoordinates,searchPlaces,searchLandmarks,formatPoint,roadStart} from './places.js';
 import {visibleLabels,infoRows,fetchInfo,LABELS} from './building-labels.js';
 import {reverseLookup,compareAddress,wikiSummary,ADDRESS} from './addresses.js';
@@ -149,7 +150,7 @@ const dlRows=list=>list.flatMap(([label,value,href])=>{const dt=document.createE
 function openBuilding(id,name,button=null,v=null){
  if(labels.info?.id===id)return;closeBuilding();stop();if(button)button.disabled=true;const controller=new AbortController(),info=labels.info={controller,id,x:player.x,y:player.y,button,pending:0,timer:0};
  const live=()=>labels.info===info,osm=/^(way|relation|node)\/\d+$/.test(String(id)),inferred=v?.src==='inferred'||v?.src==='street';
- $('building-title').textContent=name;$('building-osm').hidden=!osm;if(osm)$('building-osm').href=`https://www.openstreetmap.org/${id}`;
+ $('building-title').textContent=name;showStamp(id,name,v);$('building-osm').hidden=!osm;if(osm)$('building-osm').href=`https://www.openstreetmap.org/${id}`;
  const local=[];
  if(v?.nameBasis)local.push(['Name',v.nameBasis]);
  if(v?.address)local.push([v.src==='street'?'Street':'Address',v.address+(v.src==='near'?' (approximate)':inferred?' (inferred)':'')]);
@@ -184,6 +185,21 @@ function openBuilding(id,name,button=null,v=null){
 // Closing scrubs the card: in-flight requests are aborted, every row and link is removed, and the only reference to
 // what was fetched (labels.info) is dropped. Requests are made with cache: 'no-store', so nothing stays in the HTTP
 // cache either, and the service worker only ever stores the app's own files.
+// The passport: a named place is stamped the first time its card is opened (delight.js). Kept on this device.
+function showStamp(id,name,v){
+ const el=$('building-stamp');el.hidden=true;el.classList.remove('fresh');
+ if(v?.tier!=='name'||!id)return;
+ const [lng,lat]=toLngLat(player.x,player.y,area.origin),place=explore.active&&explore.name?explore.name:'';
+ const {stamp,fresh,stamps}=stampPassport(localStorage,{id:String(id),name,place,lat,lng});
+ el.style.setProperty('--tilt',stampTilt(stamp.id)+'deg');el.replaceChildren(Object.assign(document.createElement('b'),{textContent:fresh?'Stamped':'In your passport'}),Object.assign(document.createElement('span'),{textContent:[stamp.place,stamp.date].filter(Boolean).join(' · ')}));
+ el.hidden=false;if(fresh&&!calm.matches){void el.offsetWidth;el.classList.add('fresh');}
+ $('passport-open').textContent=`Passport · ${stamps.length} stamp${stamps.length===1?'':'s'}`;
+}
+function openPassport(){
+ const stamps=readPassport(localStorage),list=$('passport-list');list.replaceChildren(...stamps.map(s=>{const li=document.createElement('li');li.style.setProperty('--tilt',stampTilt(s.id)+'deg');li.append(Object.assign(document.createElement('b'),{textContent:s.name}),Object.assign(document.createElement('span'),{textContent:[s.place,s.date].filter(Boolean).join(' · ')}));
+  if(Number.isFinite(s.lat)&&Number.isFinite(s.lng)){const go=Object.assign(document.createElement('button'),{type:'button',textContent:'Go back'});go.onclick=()=>{$('passport-dialog').close();explorePlace([s.lng,s.lat],s.name,s.place);};li.append(go);}return li;}));
+ $('passport-empty').hidden=stamps.length>0;$('guide').close();$('passport-dialog').showModal();
+}
 function closeBuilding(){if(labels.info){clearTimeout(labels.info.timer);labels.info.controller.abort();if(labels.info.button)labels.info.button.disabled=false;labels.info.more?.remove();labels.info=null;}$('building-info').replaceChildren();$('building-status').textContent='';$('building-check').textContent='';$('building-check').className='subtle';$('building-title').textContent='';$('building-osm').removeAttribute('href');if($('building-dialog').open)$('building-dialog').close();}
 function locate(){if(!gps.target||positioning.state.mode!=='gps')return;worker.postMessage({type:'locate',id:++indoor.id,x:gps.target[0],y:gps.target[1],origin:area.origin});}
 function showIndoor(){const v=indoor.verdict,show=!!v&&positioning.state.mode==='gps';$('indoor-pill').hidden=!show;if(show){$('indoor-text').textContent=v.text;$('indoor-meta').textContent=`GPS HINT · ${v.level==='likely'?'HIGH':'LOW'} CONFIDENCE · ±${Math.round(v.accuracy)} m`;}scheduleLayout();}
@@ -295,7 +311,15 @@ map.on('load',()=>{worldLayer=createWorldLayer(player,metrics,project=>{
 map.on('error',e=>{console.error(e.error);notice('The 3D view encountered an error. Reload to try again.');});
 map.getCanvas().addEventListener('webglcontextlost',e=>{e.preventDefault();stop();notice('Graphics context lost. Reload the page to restore this area.');});
 // On a bridge deck the eye rides on it; under one it stays on the road below (structures.js).
-function camera(){player.deck=standingHeight(bridges,player.x,player.y,player.deck);player.z=player.deck;const h=player.heading*Math.PI/180,eye=toLngLat(player.x,player.y,area.origin),ahead=toLngLat(player.x+Math.sin(h)*20,player.y+Math.cos(h)*20,area.origin);const z=1.65+(player.z||0)+viewLift;map.jumpTo(map.calculateCameraOptionsFromTo(eye,z,ahead,z+Math.tan(player.pitch*Math.PI/180)*20));}
+// Arrival fly-in and footsteps (delight.js). `arrival` is set when you land somewhere new; `steps` is the walk rhythm.
+const calm=matchMedia('(prefers-reduced-motion: reduce)');let arrival=null;const steps={phase:0,level:0,lift:0};
+function camera(){player.deck=standingHeight(bridges,player.x,player.y,player.deck);player.z=player.deck;const h=player.heading*Math.PI/180,z=1.65+(player.z||0)+viewLift+steps.lift;
+ if(arrival){
+  // From a bird's eye behind the spot, down and round to standing in the street, looking the way you will walk.
+  const v=arrivalView((performance.now()-arrival.t0)/ARRIVAL.ms,z),from=toLngLat(player.x-Math.sin(h)*v.back,player.y-Math.cos(h)*v.back,area.origin),to=toLngLat(player.x+Math.sin(h)*v.ahead,player.y+Math.cos(h)*v.ahead,area.origin);
+  map.jumpTo(map.calculateCameraOptionsFromTo(from,v.height,to,v.lookHeight+(player.z||0)));if(v.done)arrival=null;return;}
+ const eye=toLngLat(player.x,player.y,area.origin),ahead=toLngLat(player.x+Math.sin(h)*20,player.y+Math.cos(h)*20,area.origin);map.jumpTo(map.calculateCameraOptionsFromTo(eye,z,ahead,z+Math.tan(player.pitch*Math.PI/180)*20));}
+function flyIn(){if(calm.matches||positioning.state.mode==='gps')return;arrival={t0:performance.now()};const tick=()=>{if(!arrival)return;camera();if(arrival)requestAnimationFrame(tick);else{camera();updateUI();}};requestAnimationFrame(tick);}
 const positioning=createPositioning({
  onRaw(fix,reason){logFix(fix,reason);},
  onFix(fix,course){
@@ -380,7 +404,7 @@ worker.onmessage=({data})=>{
  if(data.labels){labels.anchors=data.labels.anchors;labels.blockers=data.labels.blockers;labels.addresses=data.labels.addresses||null;labels.measured=data.labels.measured||null;labels.pose=null;}
  if(data.bridges){bridges=data.bridges;worldLayer.setBridges(bridges);player.deck=null;}
  if(data.roads){baseRoads=data.roads;roads=cacheRoads?.length?cacheRoads:baseRoads;worldLayer.setRoads(roads);}
- if(explore.arrive&&data.roads){explore.arrive=false;const start=roadStart(baseRoads,player,{face:true});if(start?.moved){Object.assign(player,{x:start.x,y:start.y,heading:start.heading,deck:null});camera();}}
+ if(explore.arrive&&data.roads){explore.arrive=false;const start=roadStart(baseRoads,player,{face:true});if(start?.moved){Object.assign(player,{x:start.x,y:start.y,heading:start.heading,deck:null});camera();}flyIn();}
  if(data.bridges)camera();
  if(data.geometry)worldLayer.setBuildings({...data.geometry,far:data.far});if(data.geometry||data.far)updateDetail(data.geometry,data.far);if(data.extras){worldLayer.setSurfaces(data.extras.surfaces);worldLayer.setTrees(data.extras.trees);metrics.extras={areas:data.extras.areaCount,trees:data.extras.treeCount,mapped:data.extras.mappedTrees};}metrics.stream=data.stream;lastBuild=[data.x,data.y];lastStreamHeading=data.heading;
  if(Math.hypot(player.x-data.x,player.y-data.y)>12){busy=true;worker.postMessage({type:'rebuild',id:++requestId,x:player.x,y:player.y,heading:player.travelBearing??player.heading});}
@@ -498,7 +522,8 @@ function loop(now){frameId=0;if(!ready||document.hidden)return;const dt=Math.min
    gx=r.x;gy=r.y;player.heading=r.heading;
    if(r.ask){follow.back=r.ask;stop();$('offroad-dialog').showModal();$('offroad-no').focus();return;}
    if(r.rejoined)notice(`Back on ${r.rejoined.name||'the road'}.`,2500);}
-  const [bx,by,hit]=boundedToArea(gx,gy,area.bbox,area.origin);[player.x,player.y]=[bx,by];updateTravelBearing(player,player.x-oldX,player.y-oldY);
+  const [bx,by,hit]=boundedToArea(gx,gy,area.bbox,area.origin);[player.x,player.y]=[bx,by];
+  steps.lift=calm.matches?0:footstep(steps,Math.hypot(bx-oldX,by-oldY),dt);updateTravelBearing(player,player.x-oldX,player.y-oldY);
   if(hit)reachEdge();else if(edge.asked&&areaEdgeDistance(player.x,player.y,area.bbox,area.origin)>edge.rearm)edge.asked=false;
  }
  camera();
@@ -566,6 +591,7 @@ function explorePlace(point,name,detail=''){
 }
 function startFromUrl(){const at=new URL(location.href).searchParams.get('at'),point=at&&parseCoordinates(at);if(!point)return false;return explorePlace(point,new URL(location.href).searchParams.get('name')||null);}
 function openPlace(){$('guide').close();stop();$('place-status').textContent='';placeSearch.text='';showChoices([]);$('place-input').value=explore.point?`${explore.point[1].toFixed(5)}, ${explore.point[0].toFixed(5)}`:'';$('place-dialog').showModal();$('place-input').focus();}
+$('passport-open').onclick=openPassport;$('passport-close').onclick=()=>$('passport-dialog').close();{const n=readPassport(localStorage).length;$('passport-open').textContent=`Passport · ${n} stamp${n===1?'':'s'}`;}
 $('building-close').onclick=closeBuilding;$('building-dialog').addEventListener('close',()=>{if(labels.info)closeBuilding();});
 $('place-open').onclick=openPlace;$('guide-place').onclick=openPlace;$('place-cancel').onclick=()=>$('place-dialog').close();
 const placeSearch={text:'',choices:[],landmarks:0};

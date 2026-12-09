@@ -13,7 +13,7 @@ export const FOLLOW = Object.freeze({
   look: 6,        // metres ahead on the curve that the heading aims at
   turn: 6,        // per second: how fast the heading closes on that aim (1 - e^(-turn·dt) each step)
   settle: .6,     // seconds: time constant of the sideways drift to the centre line
-  join: 1.5,      // metres: how close another road's vertex must be to the end of this one to continue onto it
+  join: 1.5,      // metres: how close another road's centre line must pass to the end of this one to continue onto it (or within its half width)
   bend: 120,      // degrees: the sharpest turn taken onto a continuing road
   margin: .5,     // metres beyond the half width that still count as the road
   rearm: .3       // metres inside the surface before an off-road walker counts as back on a road
@@ -51,20 +51,24 @@ export function roadAt(roads, x, y, heading = 0) {
   }
   return best;
 }
-// Where this road leads at its end: the way that leaves a vertex within `join` metres of `end` with the smallest
-// turn from `heading` (a street split into several ways, a road meeting a roundabout). The same name counts for 25°.
+// Where this road leads at its end: the road whose centre line passes within `join` metres of `end`, taken in the
+// direction with the smallest turn from `heading` (a street split into several ways, a side street meeting a main
+// one, an approach meeting a roundabout). The same name counts for 25°. v0.1.70: the join is found on the other
+// road's line, not only at its vertices; the page's roads are simplified, so the shared corner point of a junction is
+// often not there, and a side street then looked like a dead end (Montclair Terrace at Lombard Street).
 function continuation(roads, from, end, heading) {
   let best = null;
   for (const road of roads || []) {
     const p = road.points; if (road === from || !p || p.length < 2) continue;
-    for (let k = 0; k < p.length; k++) {
-      if (Math.hypot(p[k][0] - end[0], p[k][1] - end[1]) > FOLLOW.join) continue;
-      for (const [to, i, t, dir] of [[k + 1, k, 0, 1], [k - 1, k - 1, 1, -1]]) {
-        if (to < 0 || to >= p.length) continue;
-        const turn = Math.abs(delta(heading, bearing(p[k], p[to]))); if (turn > FOLLOW.bend) continue;
-        const score = turn - (road.name && road.name === from.name ? 25 : 0);
-        if (!best || score < best.score) best = {score, road, i, t, dir};
-      }
+    const l = locate(road, end[0], end[1]); if (!l || l.d > Math.max(FOLLOW.join, (road.width || 6) / 2)) continue;
+    const a = p[l.i], b = p[l.i + 1];
+    for (const [dir, room] of [[1, 1 - l.t], [-1, l.t]]) {
+      // Leaving along this segment, or from its far vertex when the join is at the segment's very end.
+      let i = l.i, t = l.t;
+      if (room < 1e-6) {i += dir; t = dir > 0 ? 0 : 1; if (i < 0 || i >= p.length - 1) continue;}
+      const turn = Math.abs(delta(heading, dir > 0 ? bearing(p[i], p[i + 1]) : bearing(p[i + 1], p[i]))); if (turn > FOLLOW.bend) continue;
+      const score = turn - (road.name && road.name === from.name ? 25 : 0);
+      if (!best || score < best.score) best = {score, road, i, t, dir};
     }
   }
   return best;
@@ -123,6 +127,9 @@ export function followStep(state, roads, from, to, {forward = false, turning = f
       const x = next.x + Math.cos(next.along * rad) * lateral, y = next.y - Math.sin(next.along * rad) * lateral;
       // Heading: toward a point a few metres further along the curve.
       const ahead = travel(roads, next, FOLLOW.look), far = Math.hypot(ahead.x - x, ahead.y - y), want = far > .5 ? bearing([x, y], [ahead.x, ahead.y]) : next.along;
+      // A true dead end: the curve has run out. Let go, so forward walks on as you look (and the edge asks), and
+      // you are never left standing with the key held down.
+      if (next.ended && Math.hypot(next.x - pointOf(pos).x, next.y - pointOf(pos).y) < 1e-6) {state.pos = null; return followStep(state, roads, from, to, {forward, turning: true, dt});}
       state.pos = {road: next.road, i: next.i, t: next.t, dir: next.dir}; state.lateral = lateral; state.road = next.road;
       return {x, y, heading: from.heading + delta(from.heading, want) * (1 - Math.exp(-dt * FOLLOW.turn)), ...(next.ended ? {ended: true} : {})};
     }

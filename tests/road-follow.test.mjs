@@ -65,14 +65,14 @@ test('forward takes a right-angle corner, a hairpin and an S-bend without leavin
   const shapes = {corner: [[0, 0], [0, 60], [60, 60]], hairpin: [[0, 0], [0, 60], [3, 66], [8, 60], [8, 0]], esses: [[0, 0], [0, 30], [15, 45], [15, 75], [0, 90], [0, 130]], zigzag: [[0, 0], [20, 20], [0, 40], [20, 60], [0, 80]]};
   for (const [name, points] of Object.entries(shapes)) for (const speed of [2.5, 10]) {
     const road = [{name, highway: 'residential', width: 6, points}], last = points.at(-1), got = run(road, {x: .8, y: 2, heading: name === 'zigzag' ? 45 : 0}, 400 / speed, {speed});
-    assert.equal(got.asked, null, `${name} at ${speed} m/s: never asked`); assert.equal(got.worst, 0, `${name} at ${speed} m/s: never off the surface`);
-    assert.ok(Math.hypot(got.p.x - last[0], got.p.y - last[1]) < .5 && got.ended, `${name}: reached the end of the road and stopped there`);
+    assert.equal(got.worst, 0, `${name} at ${speed} m/s: never off the surface`);
+    assert.ok(Math.hypot(got.p.x - last[0], got.p.y - last[1]) < 4.5 && got.asked, `${name}: reached the end of the road, and only there was asked (${got.p.x.toFixed(1)}, ${got.p.y.toFixed(1)})`);
   }
 });
 test('forward carries on from one way onto the next, and onto a roundabout from its approach', () => {
   // One street mapped as three ways, with a side street at the second join.
   const street = [{name: 'High Street', highway: 'residential', width: 7, points: [[0, 0], [0, 50]]}, {name: 'High Street', highway: 'residential', width: 7, points: [[40, 110], [0, 50]]}, {name: 'High Street', highway: 'residential', width: 7, points: [[40, 110], [40, 200]]}, {name: 'Side Street', highway: 'residential', width: 7, points: [[0, 50], [-60, 60]]}];
-  const a = run(street, {x: 0, y: 2, heading: 0}, 120); assert.equal(a.asked, null); assert.equal(a.worst, 0); assert.ok(Math.hypot(a.p.x - 40, a.p.y - 200) < .5, 'followed High Street through both joins, one of them reversed');
+  const a = run(street, {x: 0, y: 2, heading: 0}, 120); assert.equal(a.worst, 0); assert.ok(Math.hypot(a.p.x - 40, a.p.y - 200) < 5, 'followed High Street through both joins, one of them reversed');
   // An approach road meeting a roundabout at one of its vertices.
   const circle = ring(12), join = circle[8], roads2 = [{name: 'Approach', highway: 'residential', width: 7, points: [[join[0], join[1] - 60], join]}, {name: '', highway: 'tertiary', width: 7, points: circle}];
   const b = run(roads2, {x: join[0], y: join[1] - 58, heading: 0}, 60); assert.equal(b.asked, null); assert.equal(b.worst, 0); assert.equal(b.state.road.name, '', 'on the roundabout'); assert.ok(b.path > 120);
@@ -89,7 +89,7 @@ test('v0.1.69: switchbacks closer together than the road is wide (Lombard Street
   const road = [{name: 'Lombard Street', highway: 'residential', width: 14, points}], length = points.slice(1).reduce((sum, p, k) => sum + Math.hypot(p[0] - points[k][0], p[1] - points[k][1]), 0);
   for (const speed of [2.5, 10]) {
     const got = run(road, {x: 1, y: .5, heading: 70}, (length + 30) / speed, {speed});
-    assert.equal(got.asked, null, `at ${speed} m/s: never asked`); assert.ok(got.ended && Math.hypot(got.p.x, got.p.y - 120) < .5, `at ${speed} m/s: reached the far end (${got.p.x.toFixed(1)}, ${got.p.y.toFixed(1)})`);
+    assert.ok(got.asked && Math.hypot(got.p.x, got.p.y - 120) < 8, `at ${speed} m/s: reached the far end, asked only there (${got.p.x.toFixed(1)}, ${got.p.y.toFixed(1)})`);
     assert.ok(got.path > length * .9 && got.path < length * 1.1, `walked the road's length once (${got.path.toFixed(0)} of ${length.toFixed(0)} m)`);
   }
 });
@@ -98,4 +98,13 @@ test('v0.1.69: a turn key releases the road, and forward then follows it the way
   const step = (opts, heading = p.heading) => {p.heading = heading; const h = p.heading * Math.PI / 180, r = followStep(state, road, p, {x: p.x + Math.sin(h) * .1, y: p.y + Math.cos(h) * .1}, {forward: true, dt: 1 / 30, ...opts}); p = {x: r.x, y: r.y, heading: r.heading}; return r;};
   for (let k = 0; k < 30; k++) step({}); assert.ok(p.y > 52.9, 'north');
   step({turning: true}, 180); for (let k = 0; k < 60; k++) step({}); assert.ok(p.y < 50, `turned round and went south (${p.y.toFixed(1)})`);
+});
+
+test('v0.1.70: a side street joins a main street that has no point at the junction, and a dead end lets go', () => {
+  // Montclair Terrace meets Lombard Street mid-segment: the page's roads are simplified, so the shared node is gone.
+  const main = {name: 'Lombard Street', highway: 'residential', width: 14, points: [[-100, 0], [100, 0]]}, side = {name: 'Montclair Terrace', highway: 'residential', width: 8, points: [[3, 80], [3, 1]]};
+  const got = run([main, side], {x: 3, y: 70, heading: 180}, 40); assert.equal(got.asked, null); assert.equal(got.state.road.name, 'Lombard Street', 'carried onto the main street'); assert.ok(Math.abs(got.p.y) < .5 && Math.abs(got.p.x - 3) > 20, `and along it (${got.p.x.toFixed(0)}, ${got.p.y.toFixed(1)})`);
+  // A real dead end: forward does not freeze. You walk on as you look and are asked at the edge.
+  const dead = run([{name: 'Close', highway: 'residential', width: 8, points: [[0, 0], [0, 30]]}], {x: 0, y: 2, heading: 0}, 30);
+  assert.ok(dead.asked, 'asked at the end of the road'); assert.ok(dead.p.y > 30 && dead.p.y < 30 + 4 + FOLLOW.margin + .2, `just past the end (${dead.p.y.toFixed(1)})`);
 });

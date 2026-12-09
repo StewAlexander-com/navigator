@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.80 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.81 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -14,7 +14,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.80: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.81: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -109,6 +109,12 @@ Per chunk, not per building, so prepared geometry stays cacheable. Chunks within
 Transition: the full-detail shader fades windows, doors, fascias and siding out between 90 and 150 m, and silhouettes use the same lighting with no façade, so crossing the boundary changes outline slightly, not surface. One fog curve now spans 105–294 m (was 63–176 m). Roads keep their 180 m reach and blend into the ground colour from 130 m so no road edge shows in the wider view.
 
 Resource rule: a near chunk that would exceed the 90,000-vertex full-detail budget is downgraded to silhouettes instead of being omitted. Bundled LA at the start pose: 12 full chunks (45 buildings, 5,463 vertices), 20 silhouette chunks (57 buildings, 3,150 vertices, 105 KiB), chunk update 21.6 ms cold / 1.8 ms warm in Node. Silhouettes are the "flat silhouette" option from the brief; textured billboard impostors are not used (they need offscreen rendering per building and add texture memory). OSM supplies no façade data, so distant façade detail is not lost information.
+
+### Roofs for the view from above (v0.1.81)
+
+From the street, a flat roof higher than about 26 m can never be seen, so it was never built; that saves vertices where they are scarcest, among tall buildings. The arrival looks down from 150 m and more, and those buildings showed as open boxes. While you arrive (from the area's load until you land), buildings are now built with those roofs, near geometry and distant silhouettes alike (`world.js`, `aerial`; `chunks.js` rebuilds its cached chunks when the flag changes). The first rebuild after landing, once you have moved 12 m, drops them again, so the street view's budget is as before.
+
+Limits: during the arrival in a dense high-rise district the extra roof triangles count against the same 90,000-vertex budget, so a few more distant blocks may step down to silhouettes for those seconds. With reduced motion or GPS on there is no arrival and no extra roofs.
 
 ### Turn, then walk: forward goes the way you turned (v0.1.80)
 

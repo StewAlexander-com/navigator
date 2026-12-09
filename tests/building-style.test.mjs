@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {buildingStyle,contextLanduse,storefrontEdge,nearestRoadClass,BUILDING_STYLES} from '../src/building-style.js';
-import {parseWorld,buildGeometry,height,hasHeightTag,GABLE_RISE,LIMITS} from '../src/world.js';
+import {parseWorld,buildGeometry,buildImpostors,height,hasHeightTag,GABLE_RISE,LIMITS} from '../src/world.js';
 import {createChunkStream} from '../src/chunks.js';
 // Real Overpass response (2026-09-23, OSM base 2026-09-22T08:45:51Z) for the 800 m square Navigator requests around
 // Elizabeth Lane, Mebane, NC: 153 buildings, 151 of them bare building=yes from microsoft/BuildingFootprints, no
@@ -127,4 +127,12 @@ test('v0.1.65: a house-sized building=residential is a house, and houses in the 
   assert.equal(height({building: 'residential'}, {area: 79, lowRise: true}), 3.4, 'one storey in the tropics'); assert.equal(height({building: 'residential'}, {area: 200, lowRise: true}), 6.2);
   assert.equal(height({building: 'yes'}, {area: 90, residential: true, lowRise: true}), 3.4); assert.equal(height({building: 'house'}, {area: 90, lowRise: true}), 3.4); assert.equal(height({building: 'house'}, {area: 90}), 7);
   assert.ok(Math.abs(height({building: 'residential', 'building:levels': '3'}, {area: 79, lowRise: true}) - 9.6) < 1e-9, 'stated storeys win');
+});
+
+test('v0.1.81: a tall flat roof is left out from the ground and drawn for the view from above', () => {
+ const tall={rings:[[[0,0],[20,0],[20,15],[0,15]]],bounds:[0,0,20,15],height:40,style:buildingStyle({building:'office'}),id:'tall',frontEdge:-1};
+ const top=g=>{let n=0;for(let i=0;i<g.position.length;i+=9)if(g.position[i+2]===40&&g.position[i+5]===40&&g.position[i+8]===40)n++;return n;};
+ const ground=buildGeometry({buildings:[tall]}),above=buildGeometry({buildings:[tall]},0,0,LIMITS,{aerial:true});
+ assert.equal(top(ground),0,'no roof triangles from the ground');assert.equal(top(above),2,'two roof triangles from above');assert.equal(above.position.length-ground.position.length,18);
+ const far=buildImpostors({buildings:[tall]}),farAbove=buildImpostors({buildings:[tall]},undefined,{aerial:true});assert.equal(top(far),0);assert.equal(top(farAbove),2,'and on the distant silhouettes');
 });

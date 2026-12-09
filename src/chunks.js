@@ -32,21 +32,23 @@ function attachParts(index,world){
   if(best)best.buildings.push(p);}
 }
 export function createChunkStream(world,graph=null){
- const index=createChunkIndex(world,graph?.chunks),lookup=graph?createSectorLookup(graph):null,cache=new Map();let loaded=0,evicted=0,hits=0,promoted=0,lastPrefetch=new Set(),lastActive=null;
+ const index=createChunkIndex(world,graph?.chunks),lookup=graph?createSectorLookup(graph):null,cache=new Map();let loaded=0,evicted=0,hits=0,promoted=0,lastPrefetch=new Set(),lastActive=null,air=false;
  // Numeric payload estimate only; JS object/string/Map overhead is engine-dependent.
  const sourceNumericBytes=world.buildings.reduce((n,b)=>n+8*(b.rings.reduce((sum,ring)=>sum+ring.length*2,0)+8),0)+world.roads.reduce((n,road)=>n+8*(road.points.length*2+1),0);
  function prepare(c){
   if(cache.has(c.id)){hits++;return cache.get(c.id);}
-  const geometry=buildGeometry(c,c.x,c.y,{vertices:CHUNKS.vertices,buildings:CHUNKS.buildings});
+  const geometry=buildGeometry(c,c.x,c.y,{vertices:CHUNKS.vertices,buildings:CHUNKS.buildings},{aerial:air});
   const roads=c.roads.slice(0,CHUNKS.roadVertices/6);
   const entry={geometry,roads,bytes:bytes(geometry)};cache.set(c.id,entry);loaded++;return entry;
  }
  const farCache=new Map(),full=new Set();let farLoaded=0,lastKey=null;
- function prepareFar(c){if(farCache.has(c.id))return farCache.get(c.id);const geometry=buildImpostors(c,{vertices:LOD.chunkVertices,buildings:LOD.chunkBuildings});const entry={geometry,bytes:bytes(geometry)};farCache.set(c.id,entry);farLoaded++;return entry;}
+ function prepareFar(c){if(farCache.has(c.id))return farCache.get(c.id);const geometry=buildImpostors(c,{vertices:LOD.chunkVertices,buildings:LOD.chunkBuildings},{aerial:air});const entry={geometry,bytes:bytes(geometry)};farCache.set(c.id,entry);farLoaded++;return entry;}
  function merge(entries){let length=0,count=0;for(const g of entries){length+=g.position.length;count+=g.count;}
   const out={position:new Float32Array(length),normal:new Float32Array(length),uv:new Float32Array(length/3*2),style:new Uint8Array(length/3*2),tone:new Uint8Array(length/3),count,simplified:0,facades:0,boxes:0,fallback:0,omitted:0};
   let at=0;for(const g of entries){out.position.set(g.position,at);out.normal.set(g.normal,at);out.uv.set(g.uv,at/3*2);out.style.set(g.style,at/3*2);if(g.tone)out.tone.set(g.tone,at/3);at+=g.position.length;out.simplified+=g.simplified||0;out.facades+=g.facades||0;out.boxes+=g.boxes||0;out.fallback+=g.fallback||0;out.omitted+=g.omitted||0;}return out;}
- return {update(x,y,heading=0){
+ // `aerial`: the view is from above (the arrival), so tall flat roofs are drawn. A change rebuilds every chunk.
+ return {update(x,y,heading=0,aerial=false){
+  if(aerial!==air){air=aerial;cache.clear();farCache.clear();lastKey=null;}
   const start=performance.now(),h=heading*Math.PI/180,fx=x+Math.sin(h)*(LOD.near+CHUNKS.size/2),fy=y+Math.cos(h)*(LOD.near+CHUNKS.size/2);
   const lookupStart=performance.now(),query=lookup?.query(x,y,LOD.far+CHUNKS.size);
   const selected=query?.chunkIds?query.chunkIds.map(id=>index.get(id)):[...index.values()];

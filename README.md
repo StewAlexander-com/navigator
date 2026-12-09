@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.81 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.82 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -14,7 +14,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.81: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.82: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -109,6 +109,19 @@ Per chunk, not per building, so prepared geometry stays cacheable. Chunks within
 Transition: the full-detail shader fades windows, doors, fascias and siding out between 90 and 150 m, and silhouettes use the same lighting with no façade, so crossing the boundary changes outline slightly, not surface. One fog curve now spans 105–294 m (was 63–176 m). Roads keep their 180 m reach and blend into the ground colour from 130 m so no road edge shows in the wider view.
 
 Resource rule: a near chunk that would exceed the 90,000-vertex full-detail budget is downgraded to silhouettes instead of being omitted. Bundled LA at the start pose: 12 full chunks (45 buildings, 5,463 vertices), 20 silhouette chunks (57 buildings, 3,150 vertices, 105 KiB), chunk update 21.6 ms cold / 1.8 ms warm in Node. Silhouettes are the "flat silhouette" option from the brief; textured billboard impostors are not used (they need offscreen rendering per building and add texture memory). OSM supplies no façade data, so distant façade detail is not lost information.
+
+### Open structures, and default heights that fit the footprint (v0.1.82)
+
+Found at Rowena Village, Cebu: an open-air stage ("Rowena Stage", mapped as `building=yes` + `amenity=arts_centre`, 239 m², its name on a point inside it) was drawn as a glazed two-storey block, and beside it a 66 m² `building=school` as a 12 m brick block. Two general causes, fixed generally:
+
+**Open structures were drawn as closed blocks.** Anything mapped as a roof was extruded as solid walls. Now (`structures.js`, shapes `canopy` and `stage`):
+
+- `building=roof`, `building=carport` and `amenity=shelter` are a roof on posts: carports, filling-station canopies, covered courts, bus shelters, market roofs. You can see through and under them.
+- A stage is the same with a 0.9 m floor and its two ends walled. It is recognised by name: a name ending in "Stage" (or containing bandshell, amphitheatre, entablado) on a plain building, or "covered court", "waiting shed", "carport" for a canopy. The name can be the building's own or that of a point mapped inside it (`landmarks.js`, `shapeFromPlaces`), small footprints without a shopfront only.
+
+**Typed buildings ignored their own size.** Only untyped and house-type buildings were sized from their footprint; a school, office or shop with no stated height took its type's default however small it was. Now a default height (never a stated one) is at most 1.2 times the side of a square of the building's area, and where local houses are single-storey a small building of any type is one storey up to 150 m² and two up to 400 m² (`world.js`, `height`). Towers, churches, mosques, temples and other types that are tall by nature are exempt.
+
+Limits. Which side of a stage the audience sits on is not in the data, so both long sides are open. Still drawn as ordinary blocks, because nothing tells the renderer otherwise yet: theatres and cinemas, stadiums and grandstands, sports halls, greenhouses, train stations, hospitals, hotels, malls, multi-storey car parks, market halls not mapped as roofs, ruins, and Hindu and Jain temples.
 
 ### Roofs for the view from above (v0.1.81)
 

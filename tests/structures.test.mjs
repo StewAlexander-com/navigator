@@ -120,3 +120,16 @@ test('v0.1.55 landmark shapes: each is massed without office walls, and sets its
  const ft=mesh(e=>emitShaped(shaped('fort',{ring:keep}),e)),plain=mesh(e=>emitShaped(shaped('fort',{ring:keep}),e,8));assert.ok(ft.length>plain.length+150,'battlements near');assert.ok(ft.length*3<=1600,`fort within the shaped-building reserve (${ft.length*3} vertices)`);
  const tall=shaped('obelisk',{ring:plinth,height:20,tagged:true});mesh(e=>emitShaped(tall,e));assert.equal(tall.height,20,'a tagged height is kept');
 });
+
+test('v0.1.82: a canopy is a roof on posts and a stage adds a raised floor and two end walls; neither has a long wall', () => {
+ const ring=[[0,0],[20,0],[20,12],[0,12]],wide=x=>Math.max(Math.hypot(x.a[0]-x.b[0],x.a[1]-x.b[1]),Math.hypot(x.b[0]-x.c[0],x.b[1]-x.c[1]),Math.hypot(x.a[0]-x.c[0],x.a[1]-x.c[1]));
+ const upright=x=>Math.abs(x.n[2])<.01,low=x=>Math.min(x.a[2],x.b[2],x.c[2]);
+ const cb=shaped('canopy',{ring}),canopy=mesh(e=>assert.ok(emitShaped(cb,e)));
+ assert.ok(canopy.filter(x=>upright(x)&&low(x)<1).every(x=>wide(x)<1),'at ground level only posts stand');assert.ok(canopy.some(x=>x.n[2]<-.9),'the underside of the roof is drawn');assert.ok(cb.height>3&&cb.height<8,`its height is its own (${cb.height})`);
+ const sb=shaped('stage',{ring}),stage=mesh(e=>assert.ok(emitShaped(sb,e)));
+ assert.ok(stage.some(x=>x.n[2]>.9&&Math.abs(x.a[2]-.9)<1e-9),'a floor at 0.9 m');
+ const tallWalls=stage.filter(x=>upright(x)&&low(x)>=.9-1e-9&&wide(x)>5&&Math.max(x.a[2],x.b[2],x.c[2])>2);assert.ok(tallWalls.length>0,'end walls');assert.ok(tallWalls.every(x=>wide(x)<=12.01+6.5),'no wall along the 20 m sides');
+ assert.ok(tallWalls.every(x=>Math.abs(Math.abs(x.n[0])-1)<.01),'the walls face along the long axis: they close the two ends');
+ // A carport-sized roof is still drawn open; an L-shaped one gets a flat slab on posts.
+ assert.ok(emitShaped(shaped('canopy',{ring:[[0,0],[5,0],[5,3],[0,3]]}),()=>{}));assert.ok(emitShaped(shaped('canopy',{ring:[[0,0],[20,0],[20,6],[8,6],[8,14],[0,14]]}),()=>{}));
+});

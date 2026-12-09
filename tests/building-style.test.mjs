@@ -46,7 +46,7 @@ test('real OSM styles survive ingestion instead of defaulting every building to 
 });
 test('untagged heights: 12 m stays the default except for small footprints in residential context and house-like types',()=>{
  assert.equal(height({building:'yes'}),12);assert.equal(height({building:'yes'},{residential:false,area:100}),12);assert.equal(height({building:'yes'},{residential:true,area:400}),12);
- assert.equal(height({building:'yes'},{residential:true,area:146}),6.5);assert.equal(height({},{residential:true,area:146}),6.5);assert.equal(height({building:'commercial'},{residential:true,area:100}),24);
+ assert.equal(height({building:'yes'},{residential:true,area:146}),6.5);assert.equal(height({},{residential:true,area:146}),6.5);assert.equal(height({building:'commercial'}),24);assert.equal(height({building:'commercial'},{residential:true,area:100}),12);/* v0.1.82: a guess fits the footprint */
  assert.ok(Math.abs(height({building:'yes','building:levels':'3'},{residential:true,area:100})-9.6)<1e-9);assert.equal(height({building:'house'}),7);assert.equal(height({building:'detached'}),7);assert.equal(height({building:'garage'}),3);assert.equal(height({building:'bungalow'}),4);
  assert.equal(hasHeightTag({building:'yes'}),false);assert.equal(hasHeightTag({height:'9'}),true);assert.equal(hasHeightTag({'building:levels':'2'}),true);assert.equal(hasHeightTag({height:'tall'}),false);
 });
@@ -135,4 +135,17 @@ test('v0.1.81: a tall flat roof is left out from the ground and drawn for the vi
  const ground=buildGeometry({buildings:[tall]}),above=buildGeometry({buildings:[tall]},0,0,LIMITS,{aerial:true});
  assert.equal(top(ground),0,'no roof triangles from the ground');assert.equal(top(above),2,'two roof triangles from above');assert.equal(above.position.length-ground.position.length,18);
  const far=buildImpostors({buildings:[tall]}),farAbove=buildImpostors({buildings:[tall]},undefined,{aerial:true});assert.equal(top(far),0);assert.equal(top(farAbove),2,'and on the distant silhouettes');
+});
+
+test('v0.1.82: a default height fits the footprint; tall-by-nature types and stated heights are left alone', () => {
+ assert.equal(height({building:'school'},{area:66}),1.2*Math.sqrt(66));assert.equal(height({building:'school'},{area:66,lowRise:true}),3.4);assert.equal(height({building:'school'},{area:300,lowRise:true}),6.2);
+ assert.equal(height({building:'school'},{area:2000}),12);assert.equal(height({building:'office'},{area:64}),9.6);assert.equal(height({building:'office'},{area:900}),30);
+ assert.equal(height({building:'school','building:levels':'4'},{area:66,lowRise:true}),12.8,'stated levels win');assert.equal(height({building:'church'},{area:66,lowRise:true}),12);assert.equal(height({building:'yes',man_made:'tower'},{area:20}),12);
+ assert.equal(height({building:'shed'},{area:9}),3);assert.equal(height({building:'house'},{area:30}),1.2*Math.sqrt(30));
+});
+test('v0.1.82: roofs on posts and stages are open structures, by tag, by name, or by the name of a point inside', () => {
+ assert.equal(buildingStyle({building:'roof'},{area:300}).shape,'canopy');assert.equal(buildingStyle({building:'carport'},{area:18}).shape,'canopy');assert.equal(buildingStyle({building:'roof',amenity:'fuel'},{area:200}).shape,'canopy');assert.equal(buildingStyle({building:'yes',amenity:'shelter'},{area:20}).shape,'canopy');
+ assert.equal(buildingStyle({building:'yes',amenity:'arts_centre',name:'Rowena Stage'},{area:239}).shape,'stage');assert.equal(buildingStyle({building:'yes',name:'Barangay Covered Court'},{area:600}).shape,'canopy');
+ assert.equal(buildingStyle({building:'yes',amenity:'arts_centre'},{area:239}).shape,undefined,'an arts centre with no such name stays as it was');
+ assert.equal(buildingStyle({building:'yes',amenity:'cafe',name:'Center Stage'},{area:120}).shape,undefined,'a cafe is a cafe');assert.equal(buildingStyle({building:'yes',name:'Stage Coach Inn'},{area:120}).shape,undefined,'the word must end the name');
 });

@@ -96,3 +96,5 @@ body.arriving #street-pill,body.arriving #building-pills,body.arriving #notice{o
 #arrival-card b{font-size:clamp(18px,3.2vw,26px);letter-spacing:.01em}#arrival-card span{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#8afff5}
 #arrival-card b:empty{display:none}body.arriving #arrival-card{opacity:1}
 @media(prefers-reduced-motion:reduce){#arrival-card{transition:none}}
+
+#arrival-hint{font-size:12px;color:#c9d8dc;opacity:0;transition:opacity .4s ease}body.surveying #arrival-hint{opacity:1}

@@ -176,11 +176,11 @@ export function parseWorld(raw, origin = ORIGIN) {
   if(countryside)for(const r of roads){const w=COUNTRY_WIDTH[r.highway];if(w)r.width=w;}
   const bridges=bridgePieces(roads);
   // Homes in a dry climate (adobe, Moroccan riads, outback houses) have flat roofs unless OSM tags a roof shape.
-  const flatHomes=context.biome?.group==='arid';
+  const flatHomes=!!context.homes?.flat;
   for (const {f,rings,bounds,area} of footprints) {
     const landuse=contextLanduse(zones,bounds),nearRoad=landuse?null:nearestRoadClass(bounds,roads);
     const residential=landuse==='residential'||(!landuse&&prior&&residentialRoads.has(nearRoad));
-    const h0=height(f.properties,{residential,area,countryside:countryside||context.setting==='town',lowRise:context.biome?.group==='tropical'}),heightDefault=!hasHeightTag(f.properties),h=heightDefault?variedHeight(h0,f.id):h0;
+    const h0=height(f.properties,{residential,area,countryside:countryside||context.setting==='town',lowRise:!!context.homes?.low}),heightDefault=!hasHeightTag(f.properties),h=heightDefault?variedHeight(h0,f.id):h0;
     const addr=buildingAddress(f.properties),what=describeTags(f.properties);
     buildings.push({rings,bounds,height:h,variant:variantOf(f.id),...(addr?{addr}:{}),...(what?{what}:{}),roof:roofOf(f.properties,h),...(flatHomes&&!f.properties['roof:shape']?{flat:true}:{}),.../^Q\d{1,12}$/.test(f.properties.wikidata||'')?{wikidata:f.properties.wikidata}:{},area:Math.round(area),...(heightDefault?{heightDefault:true}:{}),id:f.id,name:String(f.properties.name||'').slice(0,80),info:hasInfoTags(f.properties),kind:placeKind(f.properties),style:buildingStyle(f.properties,{height:h0,area,landuse,heightDefault,nearRoad,prior,countryside})});
   }

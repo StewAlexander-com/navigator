@@ -207,3 +207,20 @@ test('v0.1.80: turning while standing still, then walking forward, goes the way 
   for (let t = 0; t < 25; t += dt) {const h = q.heading * Math.PI / 180, r = followStep(s2, lot, q, {x: q.x + Math.sin(h) * 3 * dt, y: q.y + Math.cos(h) * 3 * dt}, {forward: true, dt}); q = {x: r.x, y: r.y, heading: r.heading};}
   assert.ok(q.y > 20 && q.x < -10, `straight on up the driveway (${q.x.toFixed(0)}, ${q.y.toFixed(0)})`);
 });
+
+// v0.1.90: the north-west of Place Charles de Gaulle as mapped (metres), with Avenue Carnot ending on the ring.
+test('v0.1.90: a road that ends at once and would swing you round is not taken up (Arc de Triomphe)', () => {
+  const ringPts = [[-58.8, 27.4], [-55.2, 33.4], [-51.1, 39.5], [-46.9, 44.9], [-41.5, 49.7], [-35.8, 55.2], [-28.1, 59.7], [-21.2, 63.2], [-15.1, 65.4], [-6.3, 67.3]];
+  const ring = ringPts.slice(1).map((p, i) => ({name: 'Place Charles de Gaulle', highway: 'primary', width: 14, points: [ringPts[i], p]})), carnot = {name: 'Avenue Carnot', highway: 'residential', width: 14, points: [[-35.8, 55.2], [-80, 110]]};
+  for (const roadSet of [[...ring, carnot], [{name: 'Place Charles de Gaulle', highway: 'primary', width: 14, points: ringPts}, carnot]]) {
+    const state = {off: false}; let p = {x: -53.5, y: 36, heading: 38}, asked = false; const dt = 1 / 30;
+    const walk = n => {for (let i = 0; i < n && !asked; i++) {const h = p.heading * Math.PI / 180, r = followStep(state, roadSet, p, {x: p.x + Math.sin(h) * 2.5 * dt, y: p.y + Math.cos(h) * 2.5 * dt}, {forward: true, dt}); p = {x: r.x, y: r.y, heading: r.heading}; asked = !!r.ask;}};
+    walk(230); assert.ok(!asked && Math.abs(p.heading - 50) < 15, `round the ring first (${p.heading.toFixed(0)})`);
+    const turned = p.heading + 82; p.heading = turned; walk(75);
+    const swing = Math.abs(((p.heading - turned + 540) % 360) - 180); assert.ok(asked || swing < 15, `kept facing the middle of the Place, or was asked (swung ${swing.toFixed(0)} degrees)`);
+    // Turning the other way, up Avenue Carnot itself, takes the avenue.
+    const s2 = {off: false}; let q = {x: -37.8, y: 53.3, heading: 320}, ask2 = false;
+    for (let i = 0; i < 300 && !ask2; i++) {const h = q.heading * Math.PI / 180, r = followStep(s2, roadSet, q, {x: q.x + Math.sin(h) * 2.5 * dt, y: q.y + Math.cos(h) * 2.5 * dt}, {forward: true, dt}); q = {x: r.x, y: r.y, heading: r.heading}; ask2 = !!r.ask;}
+    assert.ok(!ask2 && q.x < -45 && q.y > 65 && Math.abs(q.heading - 321.2) < 3, `up the avenue (${q.x.toFixed(0)}, ${q.y.toFixed(0)}, ${q.heading.toFixed(0)})`);
+  }
+});

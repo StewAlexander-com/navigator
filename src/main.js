@@ -624,7 +624,7 @@ function placeDrone(project){
  const mark=$('drone-you');let you=project(player.x,player.y,(player.z||0)+2);
  // Off the picture (straight after the climb you are below the camera): the marker waits at the edge, on your side.
  const off=!you.visible||you.x<40||you.x>innerWidth-40||you.y<90||you.y>innerHeight-200;
- if(off){const h0=drone.heading*Math.PI/180,dx0=player.x-drone.x,dy0=player.y-drone.y,r=dx0*Math.cos(h0)-dy0*Math.sin(h0),f=dx0*Math.sin(h0)+dy0*Math.cos(h0),l=Math.hypot(r,f)||1;you={x:Math.min(innerWidth-90,Math.max(90,innerWidth/2+r/l*innerWidth*.42)),y:Math.min(innerHeight-210,Math.max(110,innerHeight/2-f/l*innerHeight*.42))};}
+ if(off){const h0=drone.heading*Math.PI/180,dx0=player.x-drone.x,dy0=player.y-drone.y,r=dx0*Math.cos(h0)-dy0*Math.sin(h0),f=dx0*Math.sin(h0)+dy0*Math.cos(h0),l=Math.hypot(r,f)||1;you={x:Math.min(innerWidth-90,Math.max(90,innerWidth/2+r/l*innerWidth*.42)),y:Math.min(innerHeight-262,Math.max(110,innerHeight/2-f/l*innerHeight*.42))};}
  // v0.1.89: where you are, from the drone's point of view. A pulsing diamond sits on your spot (or waits at the edge
  // of the picture on your side, with an arrow), and a line under the picture always says how far you are from the
  // middle of the view and which way, so you can find yourself however far the drone has gone.

@@ -4,8 +4,14 @@
 // place's state cannot leak into the next; progress is kept in sessionStorage across the loads.
 import {placesFor, summarise, VIEWS} from './scenarios.js';
 const KEY = 'navigator-audit', $ = id => document.getElementById(id), D = () => window.navigatorDiagnostics();
-const wait = ms => new Promise(r => setTimeout(r, ms));
+// A probe that runs out of time is abandoned, and must then stop touching the page: every wait checks that the
+// probe it belongs to is still the live one (v0.1.87: an abandoned arrival probe went on pressing keys under the next).
+let live = 0;
+const wait = ms => {const mine = live; return new Promise((go, stop) => setTimeout(() => mine === live ? go() : stop(new Error('abandoned')), ms));};
 const until = async (f, ms, every = 150) => {const t0 = performance.now(); for (;;) {let v; try {v = f();} catch {v = false;} if (v) return v; if (performance.now() - t0 > ms) return null; await wait(every);}};
+// Land the way a person does: a tap. (v0.1.86 pressed a letter key, which the page ignores, so every visit walked
+// and turned while still in the air.)
+const tap = () => window.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, isPrimary: true, pointerId: 7}));
 const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, {code, key: code, bubbles: true}));
 const hold = async (code, ms) => {key('keydown', code); await wait(ms); key('keyup', code);};
 const turnBy = (a, b) => ((b - a + 540) % 360) - 180, norm = h => ((h % 360) + 360) % 360;
@@ -19,10 +25,12 @@ async function turnTo(target, ms = 6000) {const dir = turnBy(D().player.heading,
 // The probes, in the order a visit goes. Each adds measurements to `m`; one that throws is noted and the visit goes on.
 const PROBES = [
   ['Arriving', async (m, first) => {
-    const ready = await until(() => D().ready && (D().arrival || D().follow?.at), 60000); m.readyMs = ready ? performance.now() : undefined; if (!ready) throw new Error('never ready');
-    const survey = await until(() => D().arrival?.phase === 'survey', first ? 25000 : 25000); m.flyIn = !!survey;
-    if (survey) {await wait(1500); m.cardName = text('arrival-name'); m.cardFacts = text('arrival-facts'); m.pictureSurvey = await window.navigatorProbe?.picture(); key('keydown', 'KeyQ'); key('keyup', 'KeyQ'); await wait(120); m.descentClear = !!D().arrival?.plan?.clear; await until(() => !D().arrival, 9000);}
-    await wait(600);
+    // "On screen" is the survey starting, or, where there is no flight, the place's own roads under you.
+    const survey = await until(() => D().arrival?.phase === 'survey', 70000); m.flyIn = !!survey; m.readyMs = performance.now();
+    if (!survey) {if (!D().ready) throw new Error('never ready'); return;}
+    await wait(1500); m.cardName = text('arrival-name'); m.cardFacts = text('arrival-facts'); m.pictureSurvey = await window.navigatorProbe?.picture();
+    tap(); await wait(150); const a = D().arrival; m.descentClear = a ? !!a.plan?.clear : false; if (!await until(() => !D().arrival, 12000)) throw new Error('did not land');
+    await wait(700);
   }],
   ['Reading the scene', async m => {
     const d = D(); m.onRoad = !!d.follow?.at?.on; m.street = d.follow?.at?.name || ''; m.areaName = text('area-name'); m.eyebrow = text('area-eyebrow');
@@ -47,7 +55,10 @@ const PROBES = [
     for (let i = 0; i < 12; i++) {await hold('ArrowRight', 420); await wait(380); const o = D().pick?.offer; m.signBlades = Math.max(m.signBlades || 0, D().pick?.blades?.length || 0); if (o?.shown && !seen.has(o.text)) {seen.set(o.text, o); if (!best || (o.name && !best.name)) best = {...o, heading: D().player.heading};}}
     m.offers = seen.size; m.offersNamed = [...seen.values()].filter(o => o.name).length; m.offerTexts = [...seen.keys()].slice(0, 6);
     if (!best) return;
-    await turnTo(best.heading); const o = await until(() => D().pick?.offer?.shown && D().pick.offer, 2500); if (!o) {m.pickWorked = false; m.pickNote = 'the offer did not come back'; return;}
+    // Turn back to it in small steps until the same offer is showing again.
+    await turnTo(best.heading); let o = await until(() => D().pick?.offer?.shown && D().pick.offer, 1200);
+    for (let i = 0; i < 16 && !(o && o.text === best.text); i++) {await hold('ArrowLeft', 260); await wait(380); const now = D().pick?.offer; o = now?.shown ? now : null;}
+    if (!o) {m.pickWorked = false; m.pickNote = `"${best.text}" was offered once and could not be found again`; return;}
     const before = D().player; $('street-go').click(); await until(() => D().pick.gliding, 1500, 50); await until(() => !D().pick.gliding, 5000); await wait(300); const d = D();
     const moved = Math.hypot(d.player.x - before.x, d.player.y - before.y), on = d.follow.at?.name || '';
     m.pickWorked = moved > 1 && (!o.name || on === o.name); m.pickNote = `${o.text}: moved ${Math.round(moved)} m, now on ${on || 'an unnamed way'}`;
@@ -79,7 +90,7 @@ const PROBES = [
 function banner(html) {let b = $('audit-banner'); if (!b) {b = document.createElement('div'); b.id = 'audit-banner'; b.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:50;padding:8px 14px;border-radius:10px;background:#101d24f0;color:#eaffff;font:600 13px Inter,system-ui,sans-serif;border:1px solid #9ffff8;pointer-events:none;max-width:90vw;text-align:center'; document.body.append(b);} b.innerHTML = html;}
 async function visit(place, first, n, of) {
   const m = {}, notes = [];
-  for (const [label, probe] of PROBES) {banner(`Audit · ${n} of ${of} · ${place.name}<br><span style="font-weight:400">${label}…</span>`); try {await Promise.race([probe(m, first), wait(45000).then(() => {throw new Error('took over 45 s');})]);} catch (e) {notes.push(`${label}: ${e.message}`); settle(); for (const c of ['ArrowUp', 'ArrowRight', 'ArrowLeft']) key('keyup', c);}}
+  for (const [label, probe] of PROBES) {banner(`Audit · ${n} of ${of} · ${place.name}<br><span style="font-weight:400">${label}…</span>`); const mine = ++live, cap = label === 'Arriving' ? 95000 : 45000; try {await Promise.race([probe(m, first), new Promise((_, stop) => setTimeout(() => mine === live && stop(new Error(`took over ${cap / 1000} s`)), cap))]);} catch (e) {live++; notes.push(`${label}: ${e.message}`); settle(); for (const c of ['ArrowUp', 'ArrowRight', 'ArrowLeft']) key('keyup', c);}}
   if (m.readyMs !== undefined && m.readyMs !== null) m.readyMs = Math.round(m.readyMs);
   return {id: place.id, name: place.name, why: place.why, notes, m};
 }

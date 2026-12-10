@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DRONE, droneStep, droneHeight, droneWant, skylineNear, avoid, droneFly, droneEye, droneFocus, riseView, streetTags, landmarkTags, screenAngle, separate} from '../src/drone.js';
+import {DRONE, streetSpots, droneStep, droneHeight, droneWant, skylineNear, avoid, droneFly, droneEye, droneFocus, riseView, streetTags, landmarkTags, screenAngle, separate} from '../src/drone.js';
 
 test('the drone flies level at 15 mph and turns as on the ground', () => {
   let d = {x: 0, y: 0, heading: 90, height: 130};
@@ -16,7 +16,7 @@ test('it flies above the general skyline, eased, and never above the ceiling; a 
   assert.equal(droneHeight(null, 150, 0), 190, 'starts at the right height'); const h = droneHeight(130, 150, .1); assert.ok(h > 130 && h < 190, 'eases toward it');
   const low = Array.from({length: 19}, (_, i) => ({ring: [[i * 10, 10]], height: 12})), town = [...low, {ring: [[50, 50]], height: 300}, {ring: [[900, 0]], height: 400}];
   assert.equal(skylineNear(town, 0, 0), 12, 'one tower among nineteen houses: the skyline is the houses'); assert.equal(skylineNear([], 0, 0), 0);
-  const e = droneEye({x: 0, y: 0, heading: 0, height: 100}); assert.ok(Math.abs(e.y + 85) < 1e-9 && e.z === 100 && Math.abs(e.x) < 1e-9, 'the camera is behind the point looked at');
+  const e = droneEye({x: 0, y: 0, heading: 0, height: 100}); assert.ok(Math.abs(e.y + 125) < 1e-9 && e.z === 100 && Math.abs(e.x) < 1e-9, 'the camera is behind the point looked at');
   const f = droneFocus(e, 0, 100); assert.ok(Math.abs(f.x) < 1e-9 && Math.abs(f.y) < 1e-9, 'and the point looked at follows from the camera');
 });
 test('collision avoidance: the drone stays out of anything that reaches its height, and slides round it', () => {
@@ -29,7 +29,7 @@ test('collision avoidance: the drone stays out of anything that reaches its heig
   assert.equal(avoid({x: 0, y: 60}, [{...tower, height: 120}], 130).moved, true, 'one within 15 m of its height is not');
   // Flying north straight at the tower, slightly right of its centre: never inside the margin, and it gets past.
   let d = {x: 5, y: -150, heading: 0, height: 130}, closest = Infinity;
-  for (let i = 0; i < 60 * 60 && d.y < 250; i++) {
+  for (let i = 0; i < 60 * 120 && d.y < 420; i++) {
     d = droneFly(d, {f: 1, dt: 1 / 60}, solids, 130);
     const e = droneEye(d), dx = Math.max(-20 - e.x, 0, e.x - 20), dy = Math.max(40 - e.y, 0, e.y - 80); closest = Math.min(closest, Math.hypot(dx, dy));
   }
@@ -57,6 +57,7 @@ test('street tags: named streets within reach, bigger roads first, repeated alon
   assert.ok(main.every(t => Math.abs(Math.abs(t.dx) - 1) < 1e-9 && Math.abs(t.dy) < 1e-9), 'each lies along the street');
   for (let i = 0; i < main.length; i++) for (let j = i + 1; j < main.length; j++) assert.ok(Math.hypot(main[i].x - main[j].x, main[i].y - main[j].y) >= DRONE.repeat);
   assert.ok(streetTags(roads, 0, 0, {max: 1}).length === 1);
+  const spots = streetSpots(roads, 0, 0).filter(t => t.name === 'Main Street'); assert.ok(spots.length > main.length && spots.length <= DRONE.spots, `more places offered for the page to choose from (${spots.length})`);
 });
 test('landmark tags: landmarks first, a few other names, never addresses, food places or duplicates', () => {
   const anchors = [

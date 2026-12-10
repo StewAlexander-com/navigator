@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.97 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.98 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.97: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.98: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -121,7 +121,7 @@ The audit above drives the desktop layout with the keyboard. A phone is a differ
 
 **Everything is done by touch**: pointer events of type touch on the on-screen buttons and on the picture. The keyboard is never used.
 
-**Four views, 43 checks** (`MOBILE_CHECKS` in `src/audit/scenarios.js`, probes in `src/audit/mobile.js`):
+**Four views, 44 checks** (`MOBILE_CHECKS` in `src/audit/scenarios.js`, probes in `src/audit/mobile.js`):
 
 - **Layout on a phone.** Nothing scrolls sideways; every control is wholly on screen; no two controls overlap; every control takes a 44 px tap; no text under 11 px; the movement pad is in the lower half; at least 45% of the screen is picture and not panels (measured by what a finger would land on across a grid); a building card fits the screen.
 - **Touch play.** A tap lands you; holding the forward button walks; **letting go stops you within half a second** (a stuck control is the worst fault a touch game can have); the turn button turns; a finger dragged across the picture turns the view and opens nothing; a tapped label opens its card; the drone button takes you up and back, and the forward button flies it.
@@ -179,6 +179,13 @@ Desktop is unchanged. The audit holds the folds to their purpose with six layout
 **The fifth run (v0.1.95, 132 s), with the folds: 96.** Uncovered screen went from about 62% to 78 to 80% at all three stops; both folds were folded, opened and closed at each; every control you play with was present at 44 px; the street name and the map credit stayed; both labels found room at the Manhattan stop; the readout is clear of the footer. Touch, timing and stability stayed at 100. All eight failures were the audit misreading the new icon-only buttons (a name kept for screen readers counted as spilling text, text at size 0 counted as tiny, a label's "i" counted among the screen's controls), corrected in v0.1.96. In drone view the edge diamond's own distance caption is dropped, since the line below it says the same.
 
 **Held sideways (v0.1.97).** A phone on its side is 844 by 390: too wide for the phone layout's rule (700 px and under), so it was given the desktop layout in 390 px of height. Looked at in a frame of that size, panels covered nearly all of the picture: the place block, the compass, a button, a hint, the pad and three wide buttons in a band across the middle, and a readout and footer below. It now has its own layout, with the phone's folds, 44 px taps and 11 px text, arranged like a game controller: the movement pad in the lower left corner, the view buttons in the lower right, the place and the overview in the top corners with the compass beside the overview, and the middle of the screen left to the picture. The audit visits every place both ways up, and has a check for the sideways arrangement: the pad within the left 30% of the screen, the view buttons within the right 30%, and at least 85% of the middle half uncovered.
+
+**The first run both ways up (v0.1.97, six visits, 272 s) scored 95.** Upright: 100 at all three places, the first clean sheet. On its side: 89 to 91, with touch, timing and stability at 100 and four layout faults, fixed in v0.1.98:
+
+- **The pad's six buttons were 42 px**, the desktop size. 44 now.
+- **Only 64 to 67% of the screen was clear** (target 70): the NAVIGATOR wordmark, a footer strip the full width of the screen and a place block 40% wide. The wordmark is dropped (the mark stays), the credit sits in the middle of the lower edge between the two sets of controls with no strip behind it, and the place block is as wide as its contents.
+- **In drone view the hint card and the "You are 168 m behind" line lay across the middle of the picture**, seen in a screenshot. They were placed above the controls, which upright is the foot of the screen and sideways is the middle. Sideways they now go low between the two corners, and a new check holds them out of the middle.
+- "The middle is clear" read 84% against 85 at two places because it counted the street name and building labels, which belong to the scene. It now counts only the screen's own panels.
 
 Limits. In the frame, timings are this computer's, not a phone's: run it on a real phone for real numbers. Touch here is synthetic: it cannot test a real finger's size, two fingers at once, the browser's own gestures (pull to refresh, the back swipe) or rotation. Flicker is judged from 49 points of the picture, so a flicker confined to one small area can be missed.
 

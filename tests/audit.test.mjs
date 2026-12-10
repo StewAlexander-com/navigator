@@ -61,9 +61,9 @@ test('what spoils play on a phone is caught: a stuck control, a slow touch, flic
 });
 
 test('v0.1.97: a phone held sideways is judged too: its size, and that the thumbs\' controls sit in the corners with the middle clear', () => {
-  const side = {...phone(), viewport: [844, 390], orientation: 'landscape', padSide: .1, viewSide: .88, middleClear: .97}, run = m => judge(m, MOBILE_CHECKS), state = (m, id) => run(m).find(r => r.id === id).state;
+  const side = {...phone(), viewport: [844, 390], orientation: 'landscape', padSide: .1, viewSide: .88, middleClear: .97, droneMiddleCovered: 0}, run = m => judge(m, MOBILE_CHECKS), state = (m, id) => run(m).find(r => r.id === id).state;
   assert.ok(run(side).every(r => r.state === 'pass'), run(side).filter(r => r.state !== 'pass').map(r => r.id).join(', '));
   assert.equal(state({...side, padSide: .5}, 'thumbs-corners'), 'fail', 'the pad in the middle of the screen'); assert.equal(state({...side, middleClear: .5}, 'thumbs-corners'), 'fail', 'panels across the middle');
   assert.equal(state({...side, viewport: [390, 844]}, 'phone-size'), 'fail', 'asked for landscape, ran upright'); assert.equal(state({...side, viewport: [1280, 720]}, 'phone-size'), 'fail');
-  assert.equal(state(phone(), 'thumbs-corners'), 'skipped', 'not asked of an upright phone');
+  assert.equal(state(phone(), 'thumbs-corners'), 'skipped', 'not asked of an upright phone'); assert.equal(state({...side, droneMiddleCovered: .4}, 'drone-middle'), 'fail');
 });

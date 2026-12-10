@@ -58,7 +58,9 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
        m.streetShown = !!$('street-pill') && visible($('street-pill'));
        // Held sideways: where the two thumbs' controls are, and how clear the middle half of the screen is.
        if (innerWidth > innerHeight) {const f0 = forward(), v = $('drone'); if (f0) m.padSide = mid(f0)[0] / innerWidth; if (v) m.viewSide = mid(v)[0] / innerWidth;
-        let free = 0, n = 0; for (let y = .2; y < .9; y += .07) for (let x = .27; x < .74; x += .05) {n++; const px = x * innerWidth, py = y * innerHeight; if (!blocks.some(r => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom)) free++;} m.middleClear = free / n;}}
+        // The middle is for the scene and what is pinned to it (the street name, building labels): only the screen's own panels count against it.
+        const chrome = [...document.querySelectorAll('.brand, .header-actions button, .area, .compass, .mini-wrap, .controls button, .view-actions button, .position, footer, #sun-open, #discovery, #road-cache-status, #view-mode, #arrival-card, #drone-where')].filter(visible).map(e => e.getBoundingClientRect());
+        let free = 0, n = 0; for (let y = .2; y < .9; y += .07) for (let x = .27; x < .74; x += .05) {n++; const px = x * innerWidth, py = y * innerHeight; if (!chrome.some(r => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom)) free++;} m.middleClear = free / n;}}
       // The fixed blocks of the screen must not run into one another: the mistake that hid the position readout under the footer three times.
       {const blocks = [...document.querySelectorAll('.brand, .header-actions, .area, .compass, .mini-wrap, .position, .controls, .view-actions, footer, #sun-open, #discovery')].filter(visible), hit = []; for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {const a = blocks[i], b = blocks[j]; if (a.contains(b) || b.contains(a)) continue; const p = a.getBoundingClientRect(), q = b.getBoundingClientRect(), w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top); if (w > 3 && h > 3) hit.push(`${label(a).slice(0, 16)} / ${label(b).slice(0, 16)} (${Math.round(h)} px)`);} m.blocksOverlap = hit;}
       // How much of the screen is picture: sample a grid and see what a finger would land on.
@@ -111,6 +113,8 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
       const b = $('drone'); if (!b || !visible(b)) {m.droneOpened = false; m.droneClosed = false; return;}
       fingerTap(b); m.droneOpened = !!await until(() => D().drone && !D().drone.rising, 8000, 100); if (!m.droneOpened) {m.droneClosed = false; return;}
       await wait(1200); m.droneCovered = covered();
+      // Drone view held sideways: its line and card must not sit across the middle of the picture either.
+      if (innerWidth > innerHeight) {const chrome = [...document.querySelectorAll('#arrival-card, #drone-where')].filter(visible).map(e => e.getBoundingClientRect()); let hit = 0, n = 0; for (let y = .2; y < .72; y += .07) for (let x = .27; x < .74; x += .05) {n++; const px = x * innerWidth, py = y * innerHeight; if (chrome.some(r => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom)) hit++;} m.droneMiddleCovered = hit / n;}
       const a = D().drone, f = forward(); press(f); const fr = await frames(4000); release(f); const z = D().drone; m.droneMetres = Math.hypot(z.x - a.x, z.y - a.y); if (fr) m.droneFps = fr.fps;
       await wait(300); fingerTap($('drone')); m.droneClosed = !!await until(() => !D().drone && !D().arrival, 12000, 100); await wait(400);
     }],

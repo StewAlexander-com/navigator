@@ -194,3 +194,13 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
  body.info-open .position{width:auto;max-width:36vw}
  #building-dialog{inset:8px 8px auto auto;max-height:calc(100vh - 16px);overflow:auto}
 }
+
+/* v0.1.98, from the first run both ways up: on its side the pad's buttons were the desktop's 42 px, and the brand,
+   the full-width footer strip and a 40%-wide place block left only 64 to 67% of the screen clear. */
+@media(max-height:500px) and (min-width:701px){
+ .controls button{min-width:44px;min-height:44px}
+ .brand span{display:none}
+ .area{width:fit-content}
+ footer{left:50%;right:auto;transform:translateX(-50%);background:none!important;gap:8px;min-height:0;padding:0 0 calc(4px + env(safe-area-inset-bottom));white-space:nowrap}
+ .bottom{bottom:0;padding-bottom:calc(6px + env(safe-area-inset-bottom))}
+}

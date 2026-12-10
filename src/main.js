@@ -625,7 +625,10 @@ function placeDrone(project){
  if(!drone)return;const box=$('drone-tags'),now=performance.now();
  if(now-droneTags.at>300){droneTags.at=now;droneTags.streets=streetSpots(baseRoads.length?baseRoads:roads,drone.x,drone.y);droneTags.marks=landmarkTags(labels.anchors,drone.x,drone.y);}
  const live=new Set(),boxes=[],items=[];
- const padTop=Math.min(...[$('road-cache-status'),document.querySelector('.controls'),document.querySelector('.view-actions')].map(e=>{const r=e?.getBoundingClientRect();return r&&r.height?r.top:innerHeight;}));
+ // Where the controls begin. Held sideways the pad and the view buttons are in the two lower corners and the space
+ // between them is free, so the drone's line and card go there, low, and the middle of the picture stays clear (v0.1.98).
+ const rectOf=q=>(typeof q==='string'?document.querySelector(q):q)?.getBoundingClientRect(),padBox=rectOf('.controls'),viewBox=rectOf('.view-actions'),corners=!!padBox&&!!viewBox&&padBox.right<innerWidth*.4&&viewBox.left>innerWidth*.6;
+ const padTop=corners?Math.min(innerHeight-34,rectOf('footer')?.top||innerHeight):Math.min(...[$('road-cache-status'),document.querySelector('.controls'),document.querySelector('.view-actions')].map(e=>{const r=e?.getBoundingClientRect();return r&&r.height?r.top:innerHeight;}));
  const el=(key,cls,html)=>{let e=droneTags.pool.get(key);if(!e){e=document.createElement('div');e.className=cls;e.innerHTML=html;box.append(e);droneTags.pool.set(key,e);}live.add(key);return e;};
  const mark=$('drone-you');let you=project(player.x,player.y,(player.z||0)+2);
  // Off the picture (straight after the climb you are below the camera): the marker waits at the edge, on your side.

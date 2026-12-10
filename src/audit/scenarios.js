@@ -150,7 +150,7 @@ export const MOBILE_CHECKS = Object.freeze([
   {id: 'thumb-reach', view: 'layout', weight: 1, asks: 'The movement pad is in the lower half, within reach of a thumb', needs: ['padCentre'], test: m => ok(m.padCentre >= .5, `${Math.round(m.padCentre * 100)}% down the screen`)},
   // ---- folds (v0.1.95): the screen opens uncluttered, and what is folded away comes back on a tap
   {id: 'screen-clear', view: 'layout', weight: 3, asks: 'With everything folded, at least 70% of the screen is uncovered picture', needs: ['clearShare'], test: m => ok(m.clearShare >= .7, `${Math.round(m.clearShare * 100)}% clear`)},
-  {id: 'few-controls', view: 'layout', weight: 1, asks: 'No more than 14 controls show at once', needs: ['controlCount'], test: m => ok(m.controlCount <= 14, `${m.controlCount} showing`)},
+  {id: 'few-controls', view: 'layout', weight: 1, asks: 'No more than 14 of the screen\'s own controls show at once', needs: ['controlCount'], test: m => ok(m.controlCount <= 14, `${m.controlCount} showing`)},
   {id: 'core-controls', view: 'layout', weight: 3, asks: 'Folding hides nothing you play with: pad, drone, recenter, menu and search are all there at 44 px', needs: ['coreMissing'], test: m => ok(m.coreMissing.length === 0, m.coreMissing.length ? m.coreMissing.join(', ') : 'all there')},
   {id: 'street-stays', view: 'layout', weight: 2, asks: 'The street name stays on screen when everything is folded', needs: ['streetShown'], test: m => ok(m.streetShown, m.streetShown ? 'shown' : 'hidden')},
   {id: 'credit-stays', view: 'layout', weight: 2, asks: 'The map credit stays readable when everything is folded', needs: ['creditShown'], test: m => ok(m.creditShown, m.creditShown ? 'shown' : 'hidden')},

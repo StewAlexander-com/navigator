@@ -175,3 +175,5 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
  /* the pad and view buttons let the picture show through */
  .controls button,.view-actions button{background:#1b343fb8}
 }
+
+#drone-you b[hidden]{display:none}

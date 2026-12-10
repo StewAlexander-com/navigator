@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.83 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.84 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -10,11 +10,12 @@ What it does today:
 - **Buildings as the data describes them.** Real footprints, measured heights where open data has them, houses drawn as houses, and a house style picked from the region (seven looks).
 - **Landmarks as what they are.** Pavilions, obelisks, towers, lighthouses, domes, arches, forts and pagodas get their own shapes instead of office blocks.
 - **Names everywhere.** Street signs, building labels (name, address or type, with inferred ones marked), house numbers filled from open address registers, and an overview circle with readable street names that opens OpenStreetMap.
+- **Drone view.** A button lifts the view above where you stand; fly it level at 15 mph to see the layout, with street names lying along their streets and landmarks tagged. You stay where you are on the ground.
 - **Small pleasures.** A quiet footstep while walking, and a passport that stamps each named place whose card you open.
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.83: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.84: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -26,6 +27,8 @@ Known limits at v0.1.83: where sidewalks are mapped as their own paths (midtown 
 ## Controls
 
 **Walking.** W or Arrow Up walks forward and S or Arrow Down walks back; A and D step sideways; Arrow Left and Right turn; Page Up and Page Down tilt the view; dragging looks around. Touch buttons do the same, and holding a move button speeds up, to 35 mph. On a road, forward follows the road rather than the camera. A tap on Left or Right takes the next junction on that side (remembered for 80 m or 30 seconds); turning the view 18 degrees or more toward a side street within 60 m, then walking forward, takes it too. **Picking a street:** tap a street's name on a signpost and you are carried onto that street, facing down it. Or turn the view toward any other street within 70 m: a **Go down …** button appears on it (for a street with no name it asks, e.g. **Go down this unnamed path?**); press it to be carried there, ignore it to stay. Stepping off the road's edge opens **Go off road?**: Yes lets you roam, No puts you back on the centre of the road. Recenter restores the starting pose. At the edge of the loaded area you are offered the next 800 m square; the scene is drawn to 180 m.
+
+**Drone view.** **Drone view** (beside Recenter) looks down from above your position. The same keys and buttons fly it: forward, back and sideways at 15 mph, Left and Right or a drag to turn. There is no up or down. **Back to street view** (the same button) or Escape returns you to first person where you stood.
 
 **Places.** **Change place** searches places and addresses. Arriving plays the fly-in; any key or tap during the survey lands at once. Tap a building label for its card and an online cross-check; opening a named place's card stamps the passport. Hover or tap the overview circle to enlarge it; it opens OpenStreetMap at the spot.
 
@@ -109,6 +112,18 @@ Per chunk, not per building, so prepared geometry stays cacheable. Chunks within
 Transition: the full-detail shader fades windows, doors, fascias and siding out between 90 and 150 m, and silhouettes use the same lighting with no façade, so crossing the boundary changes outline slightly, not surface. One fog curve now spans 105–294 m (was 63–176 m). Roads keep their 180 m reach and blend into the ground colour from 130 m so no road edge shows in the wider view.
 
 Resource rule: a near chunk that would exceed the 90,000-vertex full-detail budget is downgraded to silhouettes instead of being omitted. Bundled LA at the start pose: 12 full chunks (45 buildings, 5,463 vertices), 20 silhouette chunks (57 buildings, 3,150 vertices, 105 KiB), chunk update 21.6 ms cold / 1.8 ms warm in Node. Silhouettes are the "flat silhouette" option from the brief; textured billboard impostors are not used (they need offscreen rendering per building and add texture memory). OSM supplies no façade data, so distant façade detail is not lost information.
+
+### Drone view (v0.1.84)
+
+An aid to finding your way and to seeing how a place is laid out: a second viewpoint above where you are (`drone.js`; camera, button and tags in `main.js`).
+
+- **It is not you.** The drone is a point the camera looks at. Flying it never changes your position; leaving puts you back in first person exactly where you stood, facing as you were. A "You are here" marker stays on your spot.
+- **Level flight, 15 mph.** 6.7 m/s forward, back or sideways, turning at the ground's rate. No climbing or diving: the height is set for you, 130 m or 50 m above the tallest building nearby (to 420 m), eased as the skyline changes, and the view looks about 50 degrees down.
+- **Street names on the streets.** Each named street within 320 m of the point looked at is tagged along its own line, turned to read left to right, bigger roads first, repeated every 170 m on a long street (three at most), 22 tags at most. Overlapping tags give way.
+- **Landmarks.** Up to eight landmarks (public venues and notable sights, the same test the street-level pins use) and up to four other named buildings, each tagged above its roof. Addresses and food places are left out.
+- The scene streams around the drone, with tall roofs drawn (v0.1.81), and returns to you on leaving. First-person overlays are hidden while it is up.
+
+Limits: manual mode only (with GPS on the button explains); the drone stops at the edge of the loaded 800 m square and does not offer the next one; tags are text over the picture, so a tower can stand in front of the street a tag names; the landmark list covers 220 m around the drone, the reach of the building labels.
 
 ### Open structures, and default heights that fit the footprint (v0.1.82)
 

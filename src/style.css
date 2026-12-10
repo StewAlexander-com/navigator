@@ -102,3 +102,16 @@ body.arriving #street-pill,body.arriving #building-pills,body.arriving #notice{o
 /* v0.1.79: the button on the street the view is turned toward */
 #street-go{position:absolute;z-index:3;transform:translate(-50%,-50%);min-height:40px;padding:8px 16px;border-radius:22px;border:1px solid #9ffff8;background:#0e4d55f2;color:#eaffff;font-weight:650;font-size:13px;white-space:nowrap;max-width:min(300px,80vw);overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 16px #051d2455}
 #street-go::after{content:" →"}#street-go:hover{background:#17707a}#street-go[hidden]{display:none}body.arriving #street-go{display:none}
+
+/* v0.1.84: drone view. First-person overlays are hidden; street and landmark tags sit on the picture. */
+body.droning #street-pill,body.droning #building-pills,body.droning #street-go,body.droning #indoor-pill{display:none!important}
+body.droning #arrival-card{opacity:1;padding:8px 16px}body.droning #arrival-hint{display:none}
+body.droning #drone{background:#8ee8e0;color:#062a30;border-color:#8ee8e0;font-weight:700}
+#drone-tags{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;display:none}body.droning #drone-tags{display:block}
+.drone-street,.drone-mark,#drone-you{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;opacity:0;transition:opacity .2s}
+.drone-street.on,.drone-mark.on{opacity:1}
+.drone-street{font-size:13px;font-weight:700;letter-spacing:.02em;color:#fff;text-shadow:0 0 3px #0b2026,0 0 3px #0b2026,0 1px 5px #0b2026,0 0 8px #0b2026}
+.drone-mark{display:flex;flex-direction:column;align-items:center;padding:4px 10px;border-radius:10px;background:#3a2c18e6;border:1px solid #e9c98a;color:#fff6e6;font-size:12px;line-height:1.2}
+.drone-mark.major{background:#5a3d12f0;font-size:13px}.drone-mark b{font-weight:700}.drone-mark span{font-size:10px;opacity:.85}.drone-mark span:empty{display:none}
+#drone-you{opacity:1;transform:translate(-50%,-100%);padding:4px 10px 5px;border-radius:12px;background:#0e4d55f2;border:1px solid #9ffff8;color:#eaffff;font-size:12px}
+#drone-you::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:16px;background:#9ffff8;transform:translateX(-50%)}#drone-you[hidden]{display:none}

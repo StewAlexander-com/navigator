@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.89 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.90 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.89: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.90: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -158,6 +158,10 @@ The report now compares each run with the last full run on the same browser: the
 - Still failing, not addressed: a standing turn on the Paris roundabout swings back; Rowena Village has no named road for the pill, the signposts or the drone to show; no landmark within the drone's reach at four places.
 
 **Where you are, from the drone (v0.1.89).** Your spot is a pulsing diamond. When it is out of the picture the diamond waits at the edge on your side with an arrow and your distance. A line under the picture always reads, for example, "You are 240 m behind left", with an arrow, measured from the middle of the view. The audit checks that line.
+
+**The fourth run (v0.1.89, 353 s) scored 96:** playability 97, experience 100, navigation 93, education 94. Eleven checks failed. The one weight-3 failure, three runs old, was a standing turn at the Arc de Triomphe swinging back, and it is now found and fixed (v0.1.90): replaying the app's own road-following on the mapped geometry showed that, turned to face the middle of the Place, you stand on the last 3 m of Avenue Carnot, which runs that way. It was taken up, ended at once, and the ring it joins swung you 74 degrees back. A road is now taken up only if, four metres on, it has not turned you more than 70 degrees from where you face (`road-follow.js`, `peek`, `swing`). The test uses the mapped coordinates and fails on the old code.
+
+Also in v0.1.90: at the edge of the drone's picture the diamond sat under the distance line; it now stops above it.
 
 Limits. It judges what can be measured: it cannot tell whether a label is true, a landmark looks right, or the walk feels good; those still need eyes. It needs the network and the tab in front (browsers slow timers in background tabs). The places are fixed points, so a score is comparable between versions, not a grade of the whole world. Timings include the map servers' own speed.
 

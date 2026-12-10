@@ -18,6 +18,8 @@ export const FOLLOW = Object.freeze({
   gap: 30,        // metres: the widest break bridged between two pieces of the same named street
   margin: .5,     // metres beyond the half width that still count as the road
   rearm: .3,      // metres inside the surface before an off-road walker counts as back on a road
+  peek: 4,        // metres looked down a road before it is taken up (short, so a tight mini-roundabout is still followed)
+  swing: 70,      // degrees: a road is not taken up if, a few metres on, it would have turned you more than this from where you face
   reaim: 2,       // degrees the view may differ from where following left it before the remembered place is dropped
   faced: Object.freeze({near: 10, along: 30, better: 15}),   // another road counts as the one you face: metres to its line, degrees off it, and how much better than your own
   intent: Object.freeze({seconds: 30, metres: 80, byHand: 40, lean: 18, sight: 60})   // how long a tapped turn is remembered; how far a hand turn cancels it
@@ -185,7 +187,12 @@ export function followStep(state, roads, from, to, {forward = false, turning = f
       // Turned away from the road you stand on, toward another that starts or passes close by and runs the way you
       // look: that is the one you mean. You slide across onto it as the sideways offset decays.
       if (here.off > FOLLOW.intent.lean) {const other = faced(roads, from.x, from.y, from.heading, here.road); if (other && other.off < here.off - FOLLOW.faced.better) here = other;}
-      if (here.off <= FOLLOW.assist) {
+      // v0.1.90: a road is only taken up if following it keeps you going roughly the way you face. Found at the Arc de
+      // Triomphe: turned to face the middle of the Place, you stood on the last 3 m of Avenue Carnot, which runs that
+      // way; it was taken up, ended at once, and the ring it joins swung you a quarter turn back. So look a few
+      // metres down the road before taking it: if it would turn you more than `swing` degrees, it is not the way you mean.
+      const onward = here.off <= FOLLOW.assist ? travel(roads, {road: here.road, i: here.i, t: here.t, dir: here.dir}, FOLLOW.peek) : null;
+      if (onward && Math.abs(delta(from.heading, onward.along)) <= FOLLOW.swing) {
         pos = {road: here.road, i: here.i, t: here.t, dir: here.dir};
         lateral = (from.x - here.px) * Math.cos(here.along * rad) - (from.y - here.py) * Math.sin(here.along * rad);   // signed, to the right of travel
         // Looking toward a side street (by key or by dragging the view) and walking forward takes it: the view is

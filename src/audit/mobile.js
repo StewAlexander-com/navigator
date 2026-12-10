@@ -20,6 +20,10 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
   const watchLabels = async during => {const counts = new Map(), box = $('building-pills'), was = new WeakMap(); for (const el of box.children) was.set(el, el.classList.contains('on'));
     const seen = new MutationObserver(list => {for (const r of list) {const el = r.target; if (!el.classList?.contains('building-pill')) continue; const on = el.classList.contains('on'); if (was.get(el) !== on) {was.set(el, on); counts.set(el, (counts.get(el) || 0) + 1);}}});
     seen.observe(box, {attributes: true, attributeFilter: ['class'], subtree: true}); try {await during();} finally {seen.disconnect();} const v = [...counts.values()]; return {total: v.reduce((a, b) => a + b, 0), busiest: v.length ? Math.max(...v) : 0};};
+  // Controls with a panel lying across them. A panel that lets touches through still hides the button from the eye,
+  // and the browser's own hit test ignores such panels, so this is done by geometry: a quarter of the button covered counts.
+  const PANELS = '#arrival-card, #drone-where, #drone-you b, #street-pill, #street-go, #notice, .building-pill.on, .drone-mark.on, .drone-street.on, #indoor-pill';
+  const covered = () => {const out = [], panels = [...document.querySelectorAll(PANELS)].filter(visible); for (const b of [...document.querySelectorAll('button')].filter(visible)) {const p = b.getBoundingClientRect(); for (const q of panels) {if (q.contains(b) || b.contains(q)) continue; const r = q.getBoundingClientRect(), w = Math.min(p.right, r.right) - Math.max(p.left, r.left), h = Math.min(p.bottom, r.bottom) - Math.max(p.top, r.top); if (w > 0 && h > 0 && w * h > .25 * p.width * p.height) {out.push(`${label(b)} under ${label(q)}`); break;}}} return out;};
   let shift = 0; try {new PerformanceObserver(list => {for (const e of list.getEntries()) if (!e.hadRecentInput) shift += e.value;}).observe({type: 'layout-shift', buffered: true});} catch {shift = null;}
   return [
     ['Arriving', async m => {
@@ -39,13 +43,14 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
       const over = []; for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {const a = controls[i], b = controls[j]; if (a.contains(b) || b.contains(a)) continue; const p = rect(a), q = rect(b), w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top); if (w > 3 && h > 3) over.push(`${label(a)} / ${label(b)}`);} m.overlaps = over;
       const tiny = []; for (const e of document.querySelectorAll('body *')) {if (!visible(e) || e.closest('#audit-banner') || e.closest('[aria-hidden="true"]') || ![...e.childNodes].some(c => c.nodeType === 3 && c.textContent.trim().length > 1)) continue; const size = parseFloat(getComputedStyle(e).fontSize); if (size < 11) tiny.push(`${label(e)} (${size.toFixed(1)})`);} m.tinyText = [...new Set(tiny)];
       const f = forward(); if (f) m.padCentre = mid(f)[1] / innerHeight;
+      m.covered = covered();
       // How much of the screen is picture: sample a grid and see what a finger would land on.
       let pic = 0, all = 0; for (let y = .04; y < 1; y += .048) for (let x = .06; x < 1; x += .11) {all++; const e = document.elementFromPoint(x * innerWidth, y * innerHeight); if (e && (e.id === 'map' || e.tagName === 'CANVAS' || e.closest('#map'))) pic++;} m.pictureShare = pic / all;
     }],
     ['Standing still', async m => {
       // First let the scene settle after landing (labels fade in, the street name eases into place): wait until nothing
       // has changed for a second and a half, eight seconds at most. Only then is a change a flicker.
-      {const sig = () => [...document.querySelectorAll('.building-pill.on, #street-pill:not([hidden])')].map(e => {const r = e.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top);}).join('|') + text('street-name'); let last = sig(), quiet = performance.now(); const t = performance.now(); while (performance.now() - t < 8000 && performance.now() - quiet < 1500) {await wait(150); const now = sig(); if (now !== last) {last = now; quiet = performance.now();}} m.settleMs = performance.now() - t - 1500;}
+      {const sig = () => [...document.querySelectorAll('.building-pill.on, #street-pill:not([hidden])')].map(e => {const r = e.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top);}).join('|') + text('street-name'); let last = sig(), quiet = performance.now(); const t = performance.now(); while (performance.now() - t < 8000 && performance.now() - quiet < 1500) {await window.navigatorProbe?.picture(); await wait(120); const now = sig(); if (now !== last) {last = now; quiet = performance.now();}} m.settleMs = performance.now() - t - 1500;}
       const shown = (D().labels?.pills || []); m.labelsWanted = shown.length; m.labelsShown = shown.filter(p => p.state === 'shown').length; m.labelsNoRoom = shown.filter(p => /no room/.test(p.state)).length;
       const shift0 = shift;
       const t0 = performance.now(), street = text('street-name'); let changes = 0, was = street;
@@ -82,7 +87,8 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
     ['Flying the drone by touch', async m => {
       const b = $('drone'); if (!b || !visible(b)) {m.droneOpened = false; m.droneClosed = false; return;}
       fingerTap(b); m.droneOpened = !!await until(() => D().drone && !D().drone.rising, 8000, 100); if (!m.droneOpened) {m.droneClosed = false; return;}
-      await wait(800); const a = D().drone, f = forward(); press(f); const fr = await frames(4000); release(f); const z = D().drone; m.droneMetres = Math.hypot(z.x - a.x, z.y - a.y); if (fr) m.droneFps = fr.fps;
+      await wait(1200); m.droneCovered = covered();
+      const a = D().drone, f = forward(); press(f); const fr = await frames(4000); release(f); const z = D().drone; m.droneMetres = Math.hypot(z.x - a.x, z.y - a.y); if (fr) m.droneFps = fr.fps;
       await wait(300); fingerTap($('drone')); m.droneClosed = !!await until(() => !D().drone && !D().arrival, 12000, 100); await wait(400);
     }],
     ['Finishing', async m => {m.errors = errors.slice(0, 8); m.version = (document.documentElement.innerHTML.match(/0\.1\.\d+/) || [])[0];}]

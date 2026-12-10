@@ -40,9 +40,17 @@ export function overlapCount(rects) {let n = 0; for (let i = 0; i < rects.length
 // itself projects. The pill may sit anywhere on that stretch, or within `slack` px of `y` if the wall is shorter than
 // that, and takes the free spot nearest `y`. Sideways its centre slides only enough to keep the whole box inside the
 // window. Returns {on: true, x, y, rect} (centre and box) or {on: false, state} with the reason.
-export function fitPill({x, y, top = y, base = y, w, h, slack = 28}, taken, viewport, {margin = 8, edge = 20} = {}) {
+// v0.1.93: a label could only slide up and down in its own column, and on a phone that column is often taken from
+// top to bottom (the mobile audit found no label on screen at two of three stops, all "no room"). Where its own
+// column has no room it now tries half its width to either side, which keeps it over or beside its building.
+export function fitPill(pill, taken, viewport, options = {}) {
+  const own = fitColumn(pill, taken, viewport, options); if (own.on || own.state !== 'no room on screen') return own;
+  for (const shift of [-.5, .5]) {const moved = fitColumn({...pill, x: pill.x + shift * pill.w}, taken, viewport, {...options, anchor: pill.x}); if (moved.on) return moved;}
+  return own;
+}
+function fitColumn({x, y, top = y, base = y, w, h, slack = 28}, taken, viewport, {margin = 8, edge = 20, anchor = x} = {}) {
   const cx = Math.max(w / 2 + margin, Math.min(viewport.width - w / 2 - margin, x));
-  if (![x, y].every(Number.isFinite) || y < edge || y > viewport.height - edge || Math.abs(cx - x) > w * .6) return {on: false, state: 'off screen'};
+  if (![x, y].every(Number.isFinite) || y < edge || y > viewport.height - edge || Math.abs(cx - anchor) > w * .6) return {on: false, state: 'off screen'};
   const lo = Math.max(edge + h / 2, Math.min(y - slack, Number.isFinite(top) ? top : y)), hi = Math.min(viewport.height - edge - h / 2, Math.max(y + slack, Number.isFinite(base) ? base : y));
   const rect = {x: cx - w / 2, y: y - h / 2, w, h};
   let best = null;

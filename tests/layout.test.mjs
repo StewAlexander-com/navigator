@@ -48,3 +48,12 @@ test('v0.1.49 a building pill stays whole on screen and on its wall, moving up o
  // A better label already placed is an obstacle like any other.
  const second=fitPill({x:400,y:420,top:100,base:640,...pill},[...hud,{x:300,y:400,w:200,h:39}],view);assert.ok(second.on&&Math.abs(second.y-420)>=39,`${second.y}`);
 });
+
+test('v0.1.93: a label whose own column is full moves half its width aside rather than vanish', async()=>{
+ const {fitPill}=await import('../src/layout.js');const view={width:390,height:844},pill={w:160,h:36};
+ // A panel fills the label's column from top to bottom of its allowed stretch; the column to its right is clear.
+ const taken=[{x:0,y:200,w:95,h:300}];
+ const fit=fitPill({x:110,y:350,top:300,base:400,...pill},taken,view);assert.equal(fit.on,true);assert.ok(fit.rect.x>=95,`moved clear of the panel (${fit.rect.x})`);assert.ok(Math.abs(fit.x-110)<=pill.w*.6,'still by its building');
+ // With both sides full too, it is still "no room"; and a label with room in its own column does not move sideways.
+ assert.equal(fitPill({x:110,y:350,top:300,base:400,...pill},[{x:0,y:200,w:390,h:300}],view).state,'no room on screen');assert.equal(fitPill({x:300,y:350,...pill},taken,view).x,300);
+});

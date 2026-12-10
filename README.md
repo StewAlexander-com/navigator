@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.98 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.99 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.98: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.99: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -186,6 +186,8 @@ Desktop is unchanged. The audit holds the folds to their purpose with six layout
 - **Only 64 to 67% of the screen was clear** (target 70): the NAVIGATOR wordmark, a footer strip the full width of the screen and a place block 40% wide. The wordmark is dropped (the mark stays), the credit sits in the middle of the lower edge between the two sets of controls with no strip behind it, and the place block is as wide as its contents.
 - **In drone view the hint card and the "You are 168 m behind" line lay across the middle of the picture**, seen in a screenshot. They were placed above the controls, which upright is the foot of the screen and sideways is the middle. Sideways they now go low between the two corners, and a new check holds them out of the middle.
 - "The middle is clear" read 84% against 85 at two places because it counted the street name and building labels, which belong to the scene. It now counts only the screen's own panels.
+
+**The second run both ways up (v0.1.98, 286 s) scored 99.** Upright 100 at all three places again. On its side 98 at all three: the pad is 44 px, 78 to 79% of the screen is clear (from 64 to 67), the middle is 97 to 99% clear of panels. The one failure, at all three: in drone view the hint card still covered a quarter of the middle for its six seconds. v0.1.99 makes it a single slim line at the top edge on a sideways phone.
 
 Limits. In the frame, timings are this computer's, not a phone's: run it on a real phone for real numbers. Touch here is synthetic: it cannot test a real finger's size, two fingers at once, the browser's own gestures (pull to refresh, the back swipe) or rotation. Flicker is judged from 49 points of the picture, so a flicker confined to one small area can be missed.
 

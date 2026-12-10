@@ -204,3 +204,6 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
  footer{left:50%;right:auto;transform:translateX(-50%);background:none!important;gap:8px;min-height:0;padding:0 0 calc(4px + env(safe-area-inset-bottom));white-space:nowrap}
  .bottom{bottom:0;padding-bottom:calc(6px + env(safe-area-inset-bottom))}
 }
+
+/* v0.1.99: the drone hint on a sideways phone is one slim line at the top edge */
+@media(max-height:500px) and (min-width:701px){body.droning #arrival-card{flex-direction:row;gap:10px;align-items:baseline;padding:5px 12px;max-width:46vw}body.droning #arrival-facts{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}

@@ -6,7 +6,7 @@ const picture = {mean: 120, spread: 40, distinct: 14};
 // A visit in which everything went right.
 const good = () => ({readyMs: 9000, flyIn: true, descentClear: true, cardFacts: 'CITY · CONTINENTAL · HOUSES: BRICK', pictureStreet: picture, onRoad: true, street: 'Main Street', areaName: 'Ottawa', eyebrow: 'CITY · CONTINENTAL', pills: 3, pillsNamed: 2, miniLabels: 2, signBlades: 2,
   walkMetres: 14, walkSeconds: 6, walkAsked: false, walkOnRoad: true, walkRoadKind: 'residential', fps: 60, omitted: 0, turnKept: true, turnNote: 'kept the turn', offers: 2, offersNamed: 1, pickWorked: true, cardOpened: true, cardRows: 5, cardLink: true, passportOpened: true, passportStamps: 1,
-  searchResults: 3, searchMs: 900, droneUpMs: 2500, pictureDrone: picture, droneSpeed: 6.6, droneStreets: 4, droneLandmarks: 2, droneYou: true, droneMovedYou: 0, droneBackMs: 3000, unnamedButtons: 0, smallButtons: 0, errors: []});
+  searchResults: 3, searchMs: 900, droneUpMs: 2500, pictureDrone: picture, droneSpeed: 6.6, droneStreets: 4, droneLandmarks: 2, droneYou: true, droneWhere: 'You are 240 m behind left', droneMovedYou: 0, droneBackMs: 3000, unnamedButtons: 0, smallButtons: 0, errors: []});
 
 test('the audit covers all four views, every check belongs to one, and ids are unique', () => {
   assert.deepEqual(Object.keys(VIEWS), ['play', 'experience', 'navigation', 'education']);
@@ -22,7 +22,7 @@ test('a visit where everything went right scores 100 in every view; one failure 
 });
 test('what was not measured is skipped, never failed', () => {
   const none = judge({}); assert.ok(none.every(r => r.state === 'skipped')); assert.equal(score(none).all.score, null);
-  const noDrone = judge({...good(), droneUpMs: undefined, pictureDrone: undefined, droneSpeed: undefined, droneStreets: undefined, droneLandmarks: undefined, droneYou: undefined, droneMovedYou: undefined, droneBackMs: undefined});
+  const noDrone = judge({...good(), droneUpMs: undefined, pictureDrone: undefined, droneSpeed: undefined, droneStreets: undefined, droneLandmarks: undefined, droneYou: undefined, droneWhere: undefined, droneMovedYou: undefined, droneBackMs: undefined});
   assert.ok(noDrone.filter(r => r.id.startsWith('drone')).every(r => r.state === 'skipped')); assert.equal(score(noDrone).all.score, 100);
 });
 test('the faults already met in use would each have been caught', () => {

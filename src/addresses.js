@@ -385,7 +385,7 @@ const guess0 = a => a.src === 'inferred' || a.src === 'near';
 // name, address, near (an address point beside the building), inferred, type, street.
 // The town or district a point is in, for the header when you arrive by coordinates (v0.1.88). One reverse lookup,
 // at district zoom; '' when it fails or says nothing.
-export const localityOf = a => a ? (a.city || a.town || a.village || a.hamlet || a.municipality || a.suburb || a.county || '') : '';
+export const localityOf = a => a ? (a.city || a.town || a.village || a.hamlet || a.municipality || a.suburb || a.neighbourhood || a.city_district || a.county || a.state_district || a.state || '') : '';
 export async function localityAt(lat, lng, fetcher = fetch) {
   try {const r = await fetcher(`${ADDRESS.nominatim}?format=jsonv2&addressdetails=1&zoom=14&lat=${lat.toFixed(5)}&lon=${lng.toFixed(5)}`, {signal: AbortSignal.timeout(8000), credentials: 'omit', referrerPolicy: 'no-referrer'}); return r.ok ? localityOf((await r.json()).address) : '';}
   catch {return '';}

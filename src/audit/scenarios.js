@@ -133,11 +133,14 @@ export function summarise(places, {checks = CHECKS, views = VIEWS, ideas = IDEAS
 // Run it at ?audit=mobile. On a wide screen the app is put in a phone-sized frame (390 by 844) so its phone layout is
 // the one tested; on a phone it runs as it is.
 export const MOBILE_VIEWS = Object.freeze({layout: 'Layout on a phone', touch: 'Touch play', timing: 'Timing', stability: 'Stability (flicker, popping)'});
-export const MOBILE_PLACES = Object.freeze(['mebane', 'manhattan', 'paris'].map(id => PLACES.find(p => p.id === id)));
 export const PHONE = Object.freeze({width: 390, height: 844, tap: 44});
+// Both ways up (v0.1.97): each place is visited upright (390 by 844) and then on its side (844 by 390).
+export const ORIENTATIONS = Object.freeze({portrait: [PHONE.width, PHONE.height], landscape: [PHONE.height, PHONE.width]});
+export const MOBILE_PLACES = Object.freeze(Object.keys(ORIENTATIONS).flatMap(o => ['mebane', 'manhattan', 'paris'].map(id => {const p = PLACES.find(q => q.id === id); return {...p, id: `${p.id}-${o}`, name: `${p.name} · ${o}`, orientation: o};})));
+export const orientationOf = (w, h) => w > h ? 'landscape' : 'portrait';
 export const MOBILE_CHECKS = Object.freeze([
   // ---- layout
-  {id: 'phone-size', view: 'layout', weight: 1, asks: 'The test ran at phone width', needs: ['viewport'], test: m => ok(m.viewport[0] <= 500, `${m.viewport[0]} by ${m.viewport[1]}`)},
+  {id: 'phone-size', view: 'layout', weight: 1, asks: 'The test ran at phone size, the way up it was meant to', needs: ['viewport'], test: m => ok(Math.min(...m.viewport) <= 500 && (!m.orientation || orientationOf(...m.viewport) === m.orientation), `${m.viewport[0]} by ${m.viewport[1]}${m.orientation ? ', ' + m.orientation : ''}`)},
   {id: 'no-sideways-scroll', view: 'layout', weight: 3, asks: 'Nothing makes the page scroll sideways', needs: ['overflowX'], test: m => ok(m.overflowX <= 1, m.overflowX > 1 ? `${m.overflowX} px too wide` : 'fits')},
   {id: 'controls-on-screen', view: 'layout', weight: 3, asks: 'Every control is wholly on screen', needs: ['offscreen'], test: m => ok(m.offscreen.length === 0, m.offscreen.length ? m.offscreen.join(', ') : 'all on screen')},
   {id: 'controls-apart', view: 'layout', weight: 2, asks: 'No two controls overlap', needs: ['overlaps'], test: m => ok(m.overlaps.length === 0, m.overlaps.length ? m.overlaps.slice(0, 4).join('; ') : 'none overlap')},
@@ -148,6 +151,7 @@ export const MOBILE_CHECKS = Object.freeze([
   {id: 'labels-shown', view: 'layout', weight: 2, asks: 'Where buildings in view have labels, at least one finds room on the screen', needs: ['labelsWanted'], test: m => ok(m.labelsWanted === 0 || m.labelsShown >= 1, `${m.labelsShown} shown of ${m.labelsWanted}, ${m.labelsNoRoom} with no room`)},
   {id: 'text-size', view: 'layout', weight: 1, asks: 'No text on the screen is under 11 px', needs: ['tinyText'], test: m => ok(m.tinyText.length === 0, m.tinyText.length ? m.tinyText.slice(0, 5).join(', ') : 'all legible')},
   {id: 'thumb-reach', view: 'layout', weight: 1, asks: 'The movement pad is in the lower half, within reach of a thumb', needs: ['padCentre'], test: m => ok(m.padCentre >= .5, `${Math.round(m.padCentre * 100)}% down the screen`)},
+  {id: 'thumbs-corners', view: 'layout', weight: 2, asks: 'Held sideways, the pad is by one thumb and the view buttons by the other, with the middle clear', needs: ['padSide', 'viewSide', 'middleClear'], test: m => ok(m.padSide <= .3 && m.viewSide >= .7 && m.middleClear >= .85, `pad ${Math.round(m.padSide * 100)}% across, view buttons ${Math.round(m.viewSide * 100)}%, middle ${Math.round(m.middleClear * 100)}% clear`)},
   // ---- folds (v0.1.95): the screen opens uncluttered, and what is folded away comes back on a tap
   {id: 'screen-clear', view: 'layout', weight: 3, asks: 'With everything folded, at least 70% of the screen is uncovered picture', needs: ['clearShare'], test: m => ok(m.clearShare >= .7, `${Math.round(m.clearShare * 100)}% clear`)},
   {id: 'few-controls', view: 'layout', weight: 1, asks: 'No more than 14 of the screen\'s own controls show at once', needs: ['controlCount'], test: m => ok(m.controlCount <= 14, `${m.controlCount} showing`)},
@@ -197,7 +201,6 @@ export const MOBILE_IDEAS = Object.freeze([
 export const MOBILE_CANDIDATES = Object.freeze([
   {view: 'touch', title: 'A thumb stick in place of six buttons', does: 'One drag-anywhere stick for walking and turning, freeing the lower screen.', check: 'the hold, release and turn checks, run on the stick'},
   {view: 'touch', title: 'Pinch or two-finger drag for the drone', does: 'Fly the drone by dragging the map itself.', check: 'a two-finger drag moves the drone and never the walker'},
-  {view: 'layout', title: 'Landscape layout', does: 'A layout for a phone held sideways. This audit runs upright only.', check: 'the layout checks at 844 by 390'},
   {view: 'timing', title: 'Test on a slow phone', does: 'Frame timings here come from whatever device runs the audit. Run it on an older phone for a floor.', check: 'the timing checks, on the device'},
   {view: 'stability', title: 'Haptic tick on arrival and on a stamp', does: 'A short vibration where supported.', check: 'none: needs a hand'}
 ]);

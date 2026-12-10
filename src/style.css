@@ -133,7 +133,7 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
    button now shows an arrow there, as its neighbours show icons), four controls took under a 44 px tap, and five
    pieces of text were under 11 px. */
 #drone-icon{font-style:normal}
-@media(max-width:700px){
+@media(max-width:700px),(max-height:500px){
  #gps,#place-open,#sun-open,#menu{min-height:44px}#menu{min-width:44px}
  #gps{font-size:11px}#sun-open{font-size:11px}
  #street-kind,#street-next,#cardinal{font-size:11px}#heading-source{font-size:11px;letter-spacing:0}
@@ -141,10 +141,10 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
 }
 
 /* v0.1.93, mobile audit second run: remaining small text and one small control on a phone */
-@media(max-width:700px){#area-eyebrow,#data-state,#discovery,#position-label{font-size:11px}#stats-toggle{min-height:44px}#arrival-card{max-width:78vw}}
+@media(max-width:700px),(max-height:500px){#area-eyebrow,#data-state,#discovery,#position-label{font-size:11px}#stats-toggle{min-height:44px}#arrival-card{max-width:78vw}}
 
 /* v0.1.94, mobile audit third run */
-@media(max-width:700px){
+@media(max-width:700px),(max-height:500px){
  .position small{display:none}                       /* eye height and view radius: cut off by the footer once the caption grew */
  #discovery{left:17px;right:auto}                    /* it sat over the street sign, mid-picture */
  .mini-scale,#road-cache-status,#stats-toggle,footer,footer a{font-size:11px}
@@ -157,7 +157,7 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
 
 /* v0.1.95: folds. Desktop shows everything and no fold buttons; a phone shows the essentials and opens the rest on a tap. */
 .fold,.osm-short{display:none}
-@media(max-width:700px){
+@media(max-width:700px),(max-height:500px){
  .fold{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;font-size:18px;line-height:1;border-radius:12px;background:#233c4670;border-color:#ffffff30;pointer-events:auto;flex:none}
  /* the place block: name, search, fold */
  .area{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
@@ -177,3 +177,20 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
 }
 
 #drone-you b[hidden]{display:none}
+
+/* v0.1.97: A PHONE HELD SIDEWAYS. A screen under 500 px tall and over 700 wide used to get the desktop layout squeezed
+   into 390 px of height: panels over nearly all of the picture. It now gets the phone's folds, tap sizes and text
+   sizes (the rules above apply to short screens too), laid out like a game controller: the movement pad in the lower
+   left corner, the view buttons in the lower right, the place and the overview in the top corners, the compass
+   beside the overview, and the middle of the screen left to the picture. */
+@media(max-height:500px) and (min-width:701px){
+ header{padding:6px 14px 0;background:none}.brand small{display:none}.brand{font-size:13px;letter-spacing:2px}.brand svg{width:20px}
+ .area{top:50px;left:14px;max-width:40vw}.area #area-name{font-size:15px}
+ .mini-wrap{top:54px;right:14px;width:92px;height:92px}
+ .compass{left:auto;right:118px;top:58px;transform:scale(.8);transform-origin:100% 0}
+ .bottom{padding:4px 14px 6px;background:none;align-items:flex-end;justify-content:space-between}
+ .view-actions{width:auto}.view-actions span{display:none}.view-actions button{font-size:22px;width:45px;min-height:45px}
+ footer{padding-left:14px;padding-right:14px}
+ body.info-open .position{width:auto;max-width:36vw}
+ #building-dialog{inset:8px 8px auto auto;max-height:calc(100vh - 16px);overflow:auto}
+}

@@ -112,7 +112,7 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
     ['Flying the drone by touch', async m => {
       const b = $('drone'); if (!b || !visible(b)) {m.droneOpened = false; m.droneClosed = false; return;}
       fingerTap(b); m.droneOpened = !!await until(() => D().drone && !D().drone.rising, 8000, 100); if (!m.droneOpened) {m.droneClosed = false; return;}
-      await wait(1200); m.droneCovered = covered();
+      await wait(1200); m.droneCovered = covered(); {const d0 = D().drone; m.droneYou = !!d0.you; m.droneWhere = d0.where;}
       // Drone view held sideways: its line and card must not sit across the middle of the picture either.
       if (innerWidth > innerHeight) {const chrome = [...document.querySelectorAll('#arrival-card, #drone-where')].filter(visible).map(e => e.getBoundingClientRect()); let hit = 0, n = 0; for (let y = .2; y < .72; y += .07) for (let x = .27; x < .74; x += .05) {n++; const px = x * innerWidth, py = y * innerHeight; if (chrome.some(r => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom)) hit++;} m.droneMiddleCovered = hit / n;}
       const a = D().drone, f = forward(); press(f); await wait(2000); m.droneStartSpeed = D().drone.speed; const fr = await frames(7000); m.droneTopSpeed = D().drone.speed; release(f); const z = D().drone; m.droneMetres = Math.hypot(z.x - a.x, z.y - a.y); if (fr) m.droneFps = fr.fps;

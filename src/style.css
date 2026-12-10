@@ -115,3 +115,4 @@ body.droning #drone{background:#8ee8e0;color:#062a30;border-color:#8ee8e0;font-w
 .drone-mark.major{background:#5a3d12f0;font-size:13px}.drone-mark b{font-weight:700}.drone-mark span{font-size:10px;opacity:.85}.drone-mark span:empty{display:none}
 #drone-you{opacity:1;transform:translate(-50%,-100%);padding:4px 10px 5px;border-radius:12px;background:#0e4d55f2;border:1px solid #9ffff8;color:#eaffff;font-size:12px}
 #drone-you::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:16px;background:#9ffff8;transform:translateX(-50%)}#drone-you[hidden]{display:none}
+#drone-you.edge{transform:translate(-50%,-50%)}#drone-you.edge::after{display:none}

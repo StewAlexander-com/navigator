@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {VIEWS, PLACES, CHECKS, IDEAS, CANDIDATES, placesFor, judge, score, ideasFor, summarise} from '../src/audit/scenarios.js';
+import {VIEWS, PLACES, CHECKS, IDEAS, CANDIDATES, placesFor, judge, score, ideasFor, summarise, MOBILE_VIEWS, MOBILE_CHECKS, MOBILE_PLACES, MOBILE_KIT, PHONE} from '../src/audit/scenarios.js';
 
 const picture = {mean: 120, spread: 40, distinct: 14};
 // A visit in which everything went right.
@@ -40,4 +40,21 @@ test('enhancements are proposed only where the measurements point to them, with 
   assert.equal(by('name-the-unnamed').evidence, 'Ottawa'); assert.equal(by('drone-more-tags').evidence, 'Ottawa'); assert.equal(by('prefer-streets').evidence, 'New York'); assert.equal(by('steadier-frames').evidence, 'New York');
   assert.equal(by('richer-cards'), undefined); assert.equal(ideasFor([{id: 'b', name: 'Paris', m: good()}]).length, 0, 'nothing to propose where nothing points to it');
   const sum = summarise(places); assert.equal(sum.places.length, 3); assert.ok(sum.failures.every(f => f.place)); assert.equal(sum.failures[0].weight, Math.max(...sum.failures.map(f => f.weight)), 'worst first'); assert.ok(sum.candidates.length >= 6);
+});
+
+// A phone visit in which everything went right.
+const phone = () => ({viewport: [390, 844], overflowX: 0, offscreen: [], overlaps: [], smallTaps: [], tinyText: [], padCentre: .85, pictureShare: .6, cardFits: true, tapLanded: true, holdMetres: 9, holdSeconds: 5, driftMetres: 0, turnDegrees: 45, dragDegrees: 21, dragOpened: false,
+  cardOpened: true, droneOpened: true, droneClosed: true, droneMetres: 26, readyMs: 8000, latencyMs: 40, walkFps: 60, longShare: 0, worstMs: 30, droneFps: 60, stillFlicker: 0, stillToggles: 0, stillSeconds: 4, stillJitter: 0, stillStreetChanges: 0, walkThrash: 1, walkThrashSeconds: 6, walkPop: 6, layoutShift: 0, errors: []});
+test('the mobile audit has its own four views, and a perfect phone visit scores 100 in each', () => {
+  assert.deepEqual(Object.keys(MOBILE_VIEWS), ['layout', 'touch', 'timing', 'stability']); assert.equal(new Set(MOBILE_CHECKS.map(c => c.id)).size, MOBILE_CHECKS.length);
+  for (const v of Object.keys(MOBILE_VIEWS)) assert.ok(MOBILE_CHECKS.filter(c => c.view === v).length >= 6, `${v} has at least six checks`);
+  assert.equal(MOBILE_PLACES.length, 3); assert.ok(MOBILE_PLACES.every(p => p && p.at)); assert.equal(PHONE.width, 390);
+  const sum = summarise([{id: 'a', name: 'Mebane', m: phone()}], MOBILE_KIT); for (const v of [...Object.keys(MOBILE_VIEWS), 'all']) assert.equal(sum.score[v].score, 100, v); assert.equal(sum.ideas.length, 0); assert.ok(sum.candidates.length >= 4);
+});
+test('what spoils play on a phone is caught: a stuck control, a slow touch, flicker, blinking labels, popping, overlap', () => {
+  const caught = (m, id) => assert.equal(judge({...phone(), ...m}, MOBILE_CHECKS).find(r => r.id === id).state, 'fail', id);
+  caught({driftMetres: 4}, 'release-stops'); caught({holdMetres: 0}, 'hold-forward'); caught({latencyMs: 400}, 'touch-latency'); caught({walkFps: 22}, 'frame-rate'); caught({longShare: .2}, 'even-frames'); caught({worstMs: 900}, 'no-stall');
+  caught({stillFlicker: 9}, 'still-picture'); caught({stillToggles: 3}, 'still-labels'); caught({stillJitter: 6}, 'still-hud'); caught({walkThrash: 9}, 'walk-labels'); caught({walkPop: 60}, 'walk-popping'); caught({layoutShift: .4}, 'layout-shift');
+  caught({overflowX: 30}, 'no-sideways-scroll'); caught({offscreen: ['Expand']}, 'controls-on-screen'); caught({overlaps: ['Recenter / Expand']}, 'controls-apart'); caught({smallTaps: ['Change place (30)']}, 'tap-size'); caught({pictureShare: .3}, 'picture-share'); caught({viewport: [1280, 800]}, 'phone-size');
+  const ideas = summarise([{id: 'a', name: 'New York', m: {...phone(), walkFps: 24, stillToggles: 2, smallTaps: ['Menu (36)']}}], MOBILE_KIT).ideas.map(i => i.id); assert.deepEqual(ideas, ['m-bigger-taps', 'm-steady-labels', 'm-lighter-scene']);
 });

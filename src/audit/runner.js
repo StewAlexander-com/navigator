@@ -2,7 +2,8 @@
 // presses, and reading what is on screen, plus navigatorDiagnostics() for what cannot be read off the DOM and
 // navigatorProbe.picture() for whether the 3D view is a picture at all. Each place is its own page load, so one
 // place's state cannot leak into the next; progress is kept in sessionStorage across the loads.
-import {placesFor, summarise, VIEWS} from './scenarios.js';
+import {placesFor, summarise, VIEWS, MOBILE_KIT, MOBILE_PLACES, PHONE} from './scenarios.js';
+import {mobileProbes} from './mobile.js';
 const KEY = 'navigator-audit', $ = id => document.getElementById(id), D = () => window.navigatorDiagnostics();
 // A probe that runs out of time is abandoned, and must then stop touching the page: every wait checks that the
 // probe it belongs to is still the live one (v0.1.87: an abandoned arrival probe went on pressing keys under the next).
@@ -91,15 +92,17 @@ const PROBES = [
   }]
 ];
 function banner(html) {let b = $('audit-banner'); if (!b) {b = document.createElement('div'); b.id = 'audit-banner'; b.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:50;padding:8px 14px;border-radius:10px;background:#101d24f0;color:#eaffff;font:600 13px Inter,system-ui,sans-serif;border:1px solid #9ffff8;pointer-events:none;max-width:90vw;text-align:center'; document.body.append(b);} b.innerHTML = html;}
-async function visit(place, first, n, of) {
+async function visit(place, first, n, of, probes = PROBES, title = 'Audit') {
   const m = {}, notes = [];
-  for (const [label, probe] of PROBES) {banner(`Audit · ${n} of ${of} · ${place.name}<br><span style="font-weight:400">${label}…</span>`); const mine = ++live, cap = label === 'Arriving' ? 95000 : 45000; try {await Promise.race([probe(m, first), new Promise((_, stop) => setTimeout(() => mine === live && stop(new Error(`took over ${cap / 1000} s`)), cap))]);} catch (e) {live++; notes.push(`${label}: ${e.message}`); settle(); for (const c of ['ArrowUp', 'ArrowRight', 'ArrowLeft']) key('keyup', c);}}
+  for (const [label, probe] of probes) {banner(`${title} · ${n} of ${of} · ${place.name}<br><span style="font-weight:400">${label}…</span>`); const mine = ++live, cap = label === 'Arriving' ? 95000 : 45000; try {await Promise.race([probe(m, first), new Promise((_, stop) => setTimeout(() => mine === live && stop(new Error(`took over ${cap / 1000} s`)), cap))]);} catch (e) {live++; notes.push(`${label}: ${e.message}`); settle(); for (const c of ['ArrowUp', 'ArrowRight', 'ArrowLeft']) key('keyup', c);}}
   if (m.readyMs !== undefined && m.readyMs !== null) m.readyMs = Math.round(m.readyMs);
   return {id: place.id, name: place.name, why: place.why, notes, m};
 }
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
 function report(state) {
-  const sum = summarise(state.places), full = {mode: state.mode, started: state.started, finished: Date.now(), version: state.places.at(-1)?.m.version, score: sum.score, failures: sum.failures, ideas: sum.ideas, candidates: sum.candidates, places: state.places.map((p, i) => ({...p, results: sum.places[i].results, score: sum.places[i].score}))};
+  // Inside the phone frame: hand the result to the page that holds the frame, which shows the report at full size.
+  if (window.parent !== window) {try {window.parent.postMessage({navigatorAudit: state}, location.origin); banner('Mobile audit · done'); return;} catch {/* shown here instead */}}
+  const mobile = state.mode === 'mobile', views = mobile ? MOBILE_KIT.views : VIEWS, sum = summarise(state.places, mobile ? MOBILE_KIT : undefined), full = {mode: state.mode, started: state.started, finished: Date.now(), version: state.places.at(-1)?.m.version, score: sum.score, failures: sum.failures, ideas: sum.ideas, candidates: sum.candidates, places: state.places.map((p, i) => ({...p, results: sum.places[i].results, score: sum.places[i].score}))};
   // Against the last full run on this browser, so a change shows as better or worse on each marker.
   let last = null; try {last = JSON.parse(localStorage.getItem(KEY + '-last') || 'null');} catch {/* none */}
   if (last?.mode !== state.mode) last = null; full.previous = last;
@@ -110,28 +113,39 @@ function report(state) {
   window.navigatorAudit = full; $('audit-banner')?.remove();
   const bar = (label, t, delta) => `<div style="margin:6px 0"><div style="display:flex;justify-content:space-between"><span>${label}</span><b>${t.score ?? '–'}${t.score == null ? '' : ' / 100'}${delta || ''}</b></div><div style="height:8px;border-radius:4px;background:#ffffff22"><div style="height:8px;border-radius:4px;width:${t.score || 0}%;background:${t.score >= 85 ? '#7fe3b0' : t.score >= 65 ? '#f0cf7a' : '#f08a7a'}"></div></div><small style="opacity:.75">${t.ran} checks ran, ${t.failed} failed, ${t.skipped} not measured</small></div>`;
   const panel = document.createElement('div'); panel.id = 'audit-panel'; panel.style.cssText = 'position:fixed;inset:0;z-index:60;overflow:auto;background:#0c171dfa;color:#edf4f5;font:14px/1.45 Inter,system-ui,sans-serif;padding:24px';
-  panel.innerHTML = `<div style="max-width:880px;margin:0 auto"><h1 style="font-size:22px;margin:0 0 4px">Navigator audit · v${esc(full.version)}</h1><p style="margin:0 0 14px;opacity:.8">${state.places.length} places, ${Math.round((full.finished - full.started) / 1000)} s. Overall <b>${sum.score.all.score ?? '–'} / 100</b>.</p>
-  ${Object.entries(VIEWS).map(([k, label]) => bar(label, sum.score[k], was(k))).join('')}
+  panel.innerHTML = `<div style="max-width:880px;margin:0 auto"><h1 style="font-size:22px;margin:0 0 4px">Navigator ${mobile ? 'mobile audit' : 'audit'} · v${esc(full.version)}</h1>${mobile ? `<p style="margin:0 0 6px;opacity:.8">Run at ${esc((state.places[0]?.m.viewport || []).join(' by '))} px, by touch.</p>` : ''}<p style="margin:0 0 14px;opacity:.8">${state.places.length} places, ${Math.round((full.finished - full.started) / 1000)} s. Overall <b>${sum.score.all.score ?? '–'} / 100</b>.</p>
+  ${Object.entries(views).map(([k, label]) => bar(label, sum.score[k], was(k))).join('')}
   ${last ? `<p style="margin:10px 0;opacity:.9">Since v${esc(last.version)}: <b style="color:#7fe3b0">${fixed.length} now pass</b>${fixed.length ? ` (${esc(fixed.slice(0, 8).join(', '))}${fixed.length > 8 ? ', …' : ''})` : ''}; <b style="color:${broke.length ? '#f08a7a' : '#7fe3b0'}">${broke.length} newly fail</b>${broke.length ? ` (${esc(broke.slice(0, 8).map(b => b.id + '@' + b.place).join(', '))})` : ''}.</p>` : ''}
-  <h2 style="font-size:17px;margin:22px 0 6px">What failed</h2>${sum.failures.length ? `<table style="width:100%;border-collapse:collapse">${sum.failures.map(f => `<tr style="border-top:1px solid #ffffff22"><td style="padding:5px 8px 5px 0;white-space:nowrap;opacity:.8">${esc(VIEWS[f.view])}</td><td style="padding:5px 8px">${esc(f.asks)}<br><small style="opacity:.75">${esc(f.place)}: ${esc(f.value)}${f.note ? ' · ' + esc(f.note) : ''}</small></td></tr>`).join('')}</table>` : '<p>Nothing.</p>'}
-  <h2 style="font-size:17px;margin:22px 0 6px">Enhancements the measurements point to</h2>${sum.ideas.length ? sum.ideas.map(i => `<p style="margin:8px 0"><b>${esc(i.title)}</b> <small style="opacity:.7">${esc(VIEWS[i.view])}</small><br>${esc(i.does)}<br><small style="opacity:.75">Seen at: ${esc(i.evidence)}</small></p>`).join('') : '<p>None.</p>'}
-  <h2 style="font-size:17px;margin:22px 0 6px">Worth weighing, not measurable yet</h2>${sum.candidates.map(c => `<p style="margin:8px 0"><b>${esc(c.title)}</b> <small style="opacity:.7">${esc(VIEWS[c.view])}</small><br>${esc(c.does)}<br><small style="opacity:.75">How the audit would check it: ${esc(c.check)}</small></p>`).join('')}
+  <h2 style="font-size:17px;margin:22px 0 6px">What failed</h2>${sum.failures.length ? `<table style="width:100%;border-collapse:collapse">${sum.failures.map(f => `<tr style="border-top:1px solid #ffffff22"><td style="padding:5px 8px 5px 0;white-space:nowrap;opacity:.8">${esc(views[f.view])}</td><td style="padding:5px 8px">${esc(f.asks)}<br><small style="opacity:.75">${esc(f.place)}: ${esc(f.value)}${f.note ? ' · ' + esc(f.note) : ''}</small></td></tr>`).join('')}</table>` : '<p>Nothing.</p>'}
+  <h2 style="font-size:17px;margin:22px 0 6px">Enhancements the measurements point to</h2>${sum.ideas.length ? sum.ideas.map(i => `<p style="margin:8px 0"><b>${esc(i.title)}</b> <small style="opacity:.7">${esc(views[i.view])}</small><br>${esc(i.does)}<br><small style="opacity:.75">Seen at: ${esc(i.evidence)}</small></p>`).join('') : '<p>None.</p>'}
+  <h2 style="font-size:17px;margin:22px 0 6px">Worth weighing, not measurable yet</h2>${sum.candidates.map(c => `<p style="margin:8px 0"><b>${esc(c.title)}</b> <small style="opacity:.7">${esc(views[c.view])}</small><br>${esc(c.does)}<br><small style="opacity:.75">How the audit would check it: ${esc(c.check)}</small></p>`).join('')}
   <h2 style="font-size:17px;margin:22px 0 6px">By place</h2>${full.places.map(p => `<details style="margin:6px 0"><summary><b>${esc(p.name)}</b> · ${p.score.all.score ?? '–'} / 100 <small style="opacity:.7">${esc(p.why)}</small></summary>${p.notes.length ? `<p style="color:#f0cf7a">Probes that could not finish: ${esc(p.notes.join('; '))}</p>` : ''}<table style="width:100%;border-collapse:collapse;font-size:13px">${p.results.map(r => `<tr style="border-top:1px solid #ffffff18"><td style="padding:3px 8px 3px 0;color:${r.state === 'pass' ? '#7fe3b0' : r.state === 'fail' ? '#f08a7a' : '#9aa'}">${r.state}</td><td style="padding:3px 8px">${esc(r.asks)}</td><td style="padding:3px 0;opacity:.8">${esc(r.value)} ${esc(r.note)}</td></tr>`).join('')}</table></details>`).join('')}
   <p style="margin:22px 0"><button id="audit-save" style="padding:8px 14px">Download results (JSON)</button> <button id="audit-close" style="padding:8px 14px">Close</button> <button id="audit-again" style="padding:8px 14px">Run again</button></p></div>`;
   document.body.append(panel);
   $('audit-save').onclick = () => {const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(full, null, 1)], {type: 'application/json'})); a.download = `navigator-audit-${full.version}.json`; a.click();};
   $('audit-close').onclick = () => panel.remove(); $('audit-again').onclick = () => {sessionStorage.removeItem(KEY); location.assign(`${location.pathname}?audit=${state.mode}`);};
 }
+// On a wide screen the mobile audit runs the app inside a phone-sized frame, so that the phone layout (the CSS for
+// narrow screens) is what gets tested. The frame runs the audit; this page waits for its result and shows the report.
+function phoneFrame() {
+  const scale = Math.min(1, (innerHeight - 70) / PHONE.height), wrap = document.createElement('div'); wrap.id = 'audit-phone';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:70;background:#0a1318;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font:600 13px Inter,system-ui,sans-serif;color:#eaffff';
+  wrap.innerHTML = `<div>Mobile audit · the app at ${PHONE.width} by ${PHONE.height}, driven by touch. Keep this tab in front.</div><div style="width:${PHONE.width * scale}px;height:${PHONE.height * scale}px;border-radius:26px;overflow:hidden;border:3px solid #9ffff8;box-shadow:0 10px 40px #000a"><iframe title="Navigator at phone size" style="width:${PHONE.width}px;height:${PHONE.height}px;border:0;transform:scale(${scale});transform-origin:0 0" src="${location.pathname}?audit=mobile&framed=1"></iframe></div>`;
+  document.body.append(wrap);
+  addEventListener('message', e => {if (e.origin !== location.origin || !e.data?.navigatorAudit) return; wrap.remove(); report(e.data.navigatorAudit);});
+}
 export async function startAudit(mode) {
-  mode = mode === 'quick' ? 'quick' : 'full'; const plan = placesFor(mode); let state = null;
+  mode = mode === 'quick' ? 'quick' : mode === 'mobile' ? 'mobile' : 'full';
+  if (mode === 'mobile' && window.parent === window && innerWidth > 520) {sessionStorage.removeItem(KEY); phoneFrame(); return;}
+  const mobile = mode === 'mobile', plan = mobile ? MOBILE_PLACES : placesFor(mode), probes = mobile ? mobileProbes({wait, until, D, $, text, settle, tap, errors}) : PROBES, framed = mobile && window.parent !== window ? '&framed=1' : ''; let state = null;
   try {state = JSON.parse(sessionStorage.getItem(KEY) || 'null');} catch {/* start afresh */}
   const q = new URLSearchParams(location.search), at = q.get('at');
   if (!state || state.mode !== mode || !at) state = {mode, started: Date.now(), places: []};
-  const go = i => location.assign(`${location.pathname}?audit=${mode}&at=${plan[i].at[0]}%2C${plan[i].at[1]}`);
+  const go = i => location.assign(`${location.pathname}?audit=${mode}${framed}&at=${plan[i].at[0]}%2C${plan[i].at[1]}`);
   if (state.places.length >= plan.length) {if (q.get('show') === null && at) {report(state); return;} state = {mode, started: Date.now(), places: []};}
   const i = state.places.length, place = plan[i], here = at && at.split(',').map(Number);
   sessionStorage.setItem(KEY, JSON.stringify(state));
   if (!here || Math.abs(here[0] - place.at[0]) > 1e-4 || Math.abs(here[1] - place.at[1]) > 1e-4) {go(i); return;}
-  const result = await visit(place, i === 0, i + 1, plan.length); state.places.push(result); sessionStorage.setItem(KEY, JSON.stringify(state));
+  const result = await visit(place, i === 0, i + 1, plan.length, probes, mobile ? 'Mobile audit' : 'Audit'); state.places.push(result); sessionStorage.setItem(KEY, JSON.stringify(state));
   if (state.places.length < plan.length) go(state.places.length); else report(state);
 }

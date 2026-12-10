@@ -686,9 +686,14 @@ for(const el of [...document.querySelectorAll('[data-key]'),$('map')]){el.addEve
 for(const button of document.querySelectorAll('[data-key]')){button.addEventListener('click',e=>e.preventDefault());
  // iOS starts its long-press text/callout gesture from touchstart; cancelling it (non-passive) stops that while pointer events still fire.
  button.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault();},{passive:false});}
-for(const button of document.querySelectorAll('[data-key]')){button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);keys.add(button.dataset.key);button.classList.add('active');start();});button.addEventListener('lostpointercapture',()=>{keys.delete(button.dataset.key);button.classList.remove('active');});}
+// v0.1.91: pointer capture can be refused (the pointer has already gone, or the event did not come from a finger), and
+// it used to throw before the key was set, so the press did nothing. A press now counts whether or not capture is
+// given, and letting go is heard three ways, so a control can never be left held down.
+const capture=(el,id)=>{try{el.setPointerCapture(id);}catch{/* the press still counts */}};
+for(const button of document.querySelectorAll('[data-key]')){const up=()=>{keys.delete(button.dataset.key);button.classList.remove('active');};
+ button.addEventListener('pointerdown',e=>{e.preventDefault();capture(button,e.pointerId);keys.add(button.dataset.key);button.classList.add('active');start();});for(const type of ['lostpointercapture','pointerup','pointercancel'])button.addEventListener(type,up);}
 // A compass-follow drag temporarily owns the view; release eases back to the latest sensor heading.
-$('map').addEventListener('pointerdown',e=>{if(!ready||drag||e.button!==0||!e.isPrimary)return;drag={x:e.clientX,y:e.clientY,id:e.pointerId,sx:e.clientX,sy:e.clientY,t:performance.now()};$('map').setPointerCapture(e.pointerId);applyMode();});
+$('map').addEventListener('pointerdown',e=>{if(!ready||drag||e.button!==0||!e.isPrimary)return;drag={x:e.clientX,y:e.clientY,id:e.pointerId,sx:e.clientX,sy:e.clientY,t:performance.now()};capture($('map'),e.pointerId);applyMode();});
 $('map').addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;
  const peek=positioning.state.mode==='gps'&&positioning.state.compass==='on'&&followCompass;
  // A sweep across 80% of the viewport covers a full circle, in either direction, without a yaw limit.

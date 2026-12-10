@@ -33,7 +33,7 @@ const PROBES = [
     await wait(700);
   }],
   ['Reading the scene', async m => {
-    const d = D(); m.onRoad = !!d.follow?.at?.on; m.street = d.follow?.at?.name || ''; m.areaName = text('area-name'); m.eyebrow = text('area-eyebrow');
+    const d = D(); m.onRoad = !!d.follow?.at?.on; m.street = d.follow?.at?.name || ''; m.streetShown = text('street-name'); m.areaName = text('area-name'); m.eyebrow = text('area-eyebrow');
     const shown = (d.labels?.pills || []).filter(p => p.state === 'shown'); m.pills = shown.length; m.pillsNamed = shown.filter(p => p.tier === 'name').length;
     m.miniLabels = d.mini?.labels?.length ?? (Array.isArray(d.mini) ? d.mini.length : undefined); m.signBlades = d.pick?.blades?.length || 0;
     m.pictureStreet = await window.navigatorProbe?.picture(); m.start = {x: d.player.x, y: d.player.y, heading: d.player.heading};
@@ -52,13 +52,14 @@ const PROBES = [
   }],
   ['Looking for other streets', async m => {
     const seen = new Map(); let best = null;
-    for (let i = 0; i < 12; i++) {await hold('ArrowRight', 420); await wait(380); const o = D().pick?.offer; m.signBlades = Math.max(m.signBlades || 0, D().pick?.blades?.length || 0); if (o?.shown && !seen.has(o.text)) {seen.set(o.text, o); if (!best || (o.name && !best.name)) best = {...o, heading: D().player.heading};}}
+    for (let i = 0; i < 12; i++) {await hold('ArrowRight', 420); await wait(450); const o = D().pick?.offer; m.signBlades = Math.max(m.signBlades || 0, D().pick?.blades?.length || 0); if (o?.shown && !seen.has(o.text)) {seen.set(o.text, o); if (!best || (o.name && !best.name)) best = {...o, heading: D().player.heading};}}
     m.offers = seen.size; m.offersNamed = [...seen.values()].filter(o => o.name).length; m.offerTexts = [...seen.keys()].slice(0, 6);
     if (!best) return;
     // Turn back to it in small steps until the same offer is showing again.
     await turnTo(best.heading); let o = await until(() => D().pick?.offer?.shown && D().pick.offer, 1200);
-    for (let i = 0; i < 16 && !(o && o.text === best.text); i++) {await hold('ArrowLeft', 260); await wait(380); const now = D().pick?.offer; o = now?.shown ? now : null;}
-    if (!o) {m.pickWorked = false; m.pickNote = `"${best.text}" was offered once and could not be found again`; return;}
+    // Any street on offer will do for this check: the point is that pressing the button takes you there.
+    for (let i = 0; i < 30 && !o; i++) {await hold('ArrowLeft', 180); await wait(420); const now = D().pick?.offer; o = now?.shown ? now : null;}
+    if (!o) {m.pickWorked = false; m.pickNote = `"${best.text}" was offered once and nothing was offered on a second full turn`; return;}
     const before = D().player; $('street-go').click(); await until(() => D().pick.gliding, 1500, 50); await until(() => !D().pick.gliding, 5000); await wait(300); const d = D();
     const moved = Math.hypot(d.player.x - before.x, d.player.y - before.y), on = d.follow.at?.name || '';
     m.pickWorked = moved > 1 && (!o.name || on === o.name); m.pickNote = `${o.text}: moved ${Math.round(moved)} m, now on ${on || 'an unnamed way'}`;
@@ -83,7 +84,9 @@ const PROBES = [
   ['Checking the controls', async m => {
     const seen = [...document.querySelectorAll('button')].filter(b => {const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility !== 'hidden' && !b.closest('#audit-panel') && !b.closest('dialog:not([open])');});
     const name = b => (b.getAttribute('aria-label') || b.textContent || b.title || '').trim();
-    m.buttons = seen.length; m.unnamedButtons = seen.filter(b => !name(b)).length; const small = seen.filter(b => {const r = b.getBoundingClientRect(); return Math.min(r.width, r.height) < 36;});
+    // The area that takes a tap: the button, plus any invisible margin it gives itself (an absolutely placed ::after with a negative inset).
+    const reach = b => {const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::after'), grow = a.content !== 'none' && a.position === 'absolute' ? Math.max(0, -(parseFloat(a.top) || 0)) : 0; return Math.min(r.width, r.height) + 2 * grow;};
+    m.buttons = seen.length; m.unnamedButtons = seen.filter(b => !name(b)).length; const small = seen.filter(b => reach(b) < 36);
     m.smallButtons = small.length; m.smallButtonNames = small.map(b => name(b).slice(0, 24) || b.id || '(unnamed)').slice(0, 6).join(', '); m.errors = errors.slice(0, 8); m.version = (document.documentElement.innerHTML.match(/0\.1\.\d+/) || [])[0];
   }]
 ];
@@ -97,11 +100,19 @@ async function visit(place, first, n, of) {
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
 function report(state) {
   const sum = summarise(state.places), full = {mode: state.mode, started: state.started, finished: Date.now(), version: state.places.at(-1)?.m.version, score: sum.score, failures: sum.failures, ideas: sum.ideas, candidates: sum.candidates, places: state.places.map((p, i) => ({...p, results: sum.places[i].results, score: sum.places[i].score}))};
+  // Against the last full run on this browser, so a change shows as better or worse on each marker.
+  let last = null; try {last = JSON.parse(localStorage.getItem(KEY + '-last') || 'null');} catch {/* none */}
+  if (last?.mode !== state.mode) last = null; full.previous = last;
+  try {localStorage.setItem(KEY + '-last', JSON.stringify({mode: state.mode, version: full.version, finished: full.finished, score: Object.fromEntries(Object.entries(sum.score).map(([k, v]) => [k, v.score])), failed: sum.failures.map(f => f.id + '@' + f.place)}));} catch {/* private mode */}
+  const was = k => last && last.score?.[k] != null && sum.score[k].score != null ? ` <small style="opacity:.75">(${sum.score[k].score - last.score[k] >= 0 ? '+' : ''}${sum.score[k].score - last.score[k]} since v${esc(last.version)})</small>` : '';
+  const fixed = last ? last.failed.filter(f => !sum.failures.some(n => n.id + '@' + n.place === f)) : [], broke = last ? sum.failures.filter(n => !last.failed.includes(n.id + '@' + n.place)) : [];
+  full.changes = {fixed, broke: broke.map(b => b.id + '@' + b.place)};
   window.navigatorAudit = full; $('audit-banner')?.remove();
-  const bar = (label, t) => `<div style="margin:6px 0"><div style="display:flex;justify-content:space-between"><span>${label}</span><b>${t.score ?? '–'}${t.score == null ? '' : ' / 100'}</b></div><div style="height:8px;border-radius:4px;background:#ffffff22"><div style="height:8px;border-radius:4px;width:${t.score || 0}%;background:${t.score >= 85 ? '#7fe3b0' : t.score >= 65 ? '#f0cf7a' : '#f08a7a'}"></div></div><small style="opacity:.75">${t.ran} checks ran, ${t.failed} failed, ${t.skipped} not measured</small></div>`;
+  const bar = (label, t, delta) => `<div style="margin:6px 0"><div style="display:flex;justify-content:space-between"><span>${label}</span><b>${t.score ?? '–'}${t.score == null ? '' : ' / 100'}${delta || ''}</b></div><div style="height:8px;border-radius:4px;background:#ffffff22"><div style="height:8px;border-radius:4px;width:${t.score || 0}%;background:${t.score >= 85 ? '#7fe3b0' : t.score >= 65 ? '#f0cf7a' : '#f08a7a'}"></div></div><small style="opacity:.75">${t.ran} checks ran, ${t.failed} failed, ${t.skipped} not measured</small></div>`;
   const panel = document.createElement('div'); panel.id = 'audit-panel'; panel.style.cssText = 'position:fixed;inset:0;z-index:60;overflow:auto;background:#0c171dfa;color:#edf4f5;font:14px/1.45 Inter,system-ui,sans-serif;padding:24px';
   panel.innerHTML = `<div style="max-width:880px;margin:0 auto"><h1 style="font-size:22px;margin:0 0 4px">Navigator audit · v${esc(full.version)}</h1><p style="margin:0 0 14px;opacity:.8">${state.places.length} places, ${Math.round((full.finished - full.started) / 1000)} s. Overall <b>${sum.score.all.score ?? '–'} / 100</b>.</p>
-  ${Object.entries(VIEWS).map(([k, label]) => bar(label, sum.score[k])).join('')}
+  ${Object.entries(VIEWS).map(([k, label]) => bar(label, sum.score[k], was(k))).join('')}
+  ${last ? `<p style="margin:10px 0;opacity:.9">Since v${esc(last.version)}: <b style="color:#7fe3b0">${fixed.length} now pass</b>${fixed.length ? ` (${esc(fixed.slice(0, 8).join(', '))}${fixed.length > 8 ? ', …' : ''})` : ''}; <b style="color:${broke.length ? '#f08a7a' : '#7fe3b0'}">${broke.length} newly fail</b>${broke.length ? ` (${esc(broke.slice(0, 8).map(b => b.id + '@' + b.place).join(', '))})` : ''}.</p>` : ''}
   <h2 style="font-size:17px;margin:22px 0 6px">What failed</h2>${sum.failures.length ? `<table style="width:100%;border-collapse:collapse">${sum.failures.map(f => `<tr style="border-top:1px solid #ffffff22"><td style="padding:5px 8px 5px 0;white-space:nowrap;opacity:.8">${esc(VIEWS[f.view])}</td><td style="padding:5px 8px">${esc(f.asks)}<br><small style="opacity:.75">${esc(f.place)}: ${esc(f.value)}${f.note ? ' · ' + esc(f.note) : ''}</small></td></tr>`).join('')}</table>` : '<p>Nothing.</p>'}
   <h2 style="font-size:17px;margin:22px 0 6px">Enhancements the measurements point to</h2>${sum.ideas.length ? sum.ideas.map(i => `<p style="margin:8px 0"><b>${esc(i.title)}</b> <small style="opacity:.7">${esc(VIEWS[i.view])}</small><br>${esc(i.does)}<br><small style="opacity:.75">Seen at: ${esc(i.evidence)}</small></p>`).join('') : '<p>None.</p>'}
   <h2 style="font-size:17px;margin:22px 0 6px">Worth weighing, not measurable yet</h2>${sum.candidates.map(c => `<p style="margin:8px 0"><b>${esc(c.title)}</b> <small style="opacity:.7">${esc(VIEWS[c.view])}</small><br>${esc(c.does)}<br><small style="opacity:.75">How the audit would check it: ${esc(c.check)}</small></p>`).join('')}

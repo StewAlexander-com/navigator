@@ -9,7 +9,7 @@
 // camera, so a tight bend or a corner sharper than its 55° limit walked you off the outside of the curve.
 // Pure: the page passes its roads and the move it wants to make.
 export const FOLLOW = Object.freeze({
-  assist: 75,     // degrees: follow the road while the heading is within this of its direction
+  assist: 55,     // degrees: follow the road while the heading is within this of its direction. (75 until v0.1.87: a view turned a quarter turn on a bend was still swung back onto the road; the audit caught it at Ottawa and Paris.)
   look: 6,        // metres ahead on the curve that the heading aims at
   turn: 6,        // per second: how fast the heading closes on that aim (1 - e^(-turn·dt) each step)
   settle: .6,     // seconds: time constant of the sideways drift to the centre line

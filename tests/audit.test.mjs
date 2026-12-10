@@ -29,7 +29,7 @@ test('the faults already met in use would each have been caught', () => {
   const caught = (m, id) => assert.equal(judge({...good(), ...m}).find(r => r.id === id).state, 'fail', id);
   caught({pictureDrone: {mean: 220, spread: 3, distinct: 2}}, 'drone-picture');        // v0.1.84: washed out away from you
   caught({turnKept: false}, 'turn-kept');                                               // v0.1.79: swung back after a standing turn
-  caught({street: ''}, 'street-named');                                                 // "Street name unavailable"
+  caught({street: '', streetShown: 'Unnamed road'}, 'street-named'); assert.equal(judge({...good(), street: '', streetShown: 'Service road off Lisgar Street'}).find(r => r.id === 'street-named').state, 'pass');                                                 // "Street name unavailable"
   caught({flyIn: false}, 'fly-in');                                                     // v0.1.74: no fly-in at all
   caught({walkMetres: 0}, 'walk-moves');                                                // v0.1.69: stuck on Lombard Street
   caught({droneMovedYou: 12}, 'drone-still'); caught({errors: ['x is not defined']}, 'no-errors');

@@ -8,7 +8,7 @@ test('street proximity uses position, retains names through chunks and never inv
  assert.equal(nearestStreet(roads,{x:0,y:2}).name,'Main Street');
  assert.equal(nearestStreet(roads,{x:0,y:20}).kind,'PATH');
  assert.equal(nearestStreet(roads,{x:0,y:70}),null);
- assert.equal(nearestStreet([road('',0,'path'),road('Other Street',8)],{x:0,y:0}).name,'Path name unavailable');
+ assert.equal(nearestStreet([road('',0,'path'),road('Other Street',8)],{x:0,y:0}).name,'Path off Other Street');assert.equal(nearestStreet([road('',0,'service')],{x:0,y:0}).name,'Unnamed service road');assert.equal(nearestStreet([road('',0,'residential'),road('Far Street',900)],{x:0,y:0}).name,'Unnamed road');assert.equal(nearestStreet([road('',0,'service'),road('Lisgar Street',40)],{x:0,y:0}).named,false);
  const index=createChunkIndex({buildings:[],roads});assert.ok([...index.values()].some(c=>c.roads.some(r=>r.name==='Main Street')));
 });
 test('intersection hysteresis resists small GPS jitter but switches to a closer street',()=>{

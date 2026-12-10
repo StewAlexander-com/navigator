@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.87 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.88 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.87: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.88: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -134,6 +134,21 @@ The unit tests check functions. Most of the faults found in use were not in any 
 - Having seen a street offered while turning, it could not always turn back to it. It now steps back until the same offer shows.
 
 What it found that was true: the drone view named one street or none at four of six places and tagged no landmark at any, because the view looked 50 degrees down and held little ground (fixed in v0.1.87: 39 degrees, and tags are chosen among the places along each street that are actually in the picture); arriving by coordinates leaves the header as bare numbers (now an enhancement rule); the place took 34 to 39 s to appear at four places; the streets under you at Ottawa and Rowena Village have no name; five buttons are under 36 px.
+
+**The second run (v0.1.87, 448 s) scored 86:** playability 93, experience 88, navigation 86, education 71. This is the first run whose readings can be believed, and v0.1.88 works on the markers it failed:
+
+| Marker (weight) | Failed at | What v0.1.88 does |
+|---|---|---|
+| Header names the place (2) | all six: bare coordinates | Arriving by coordinates, the header names the street you land on, then adds the town or district from one reverse lookup (`localityAt`). |
+| Standing turn is kept (3) | Ottawa, Paris: swung back | The road is followed only within 55 degrees of its direction (was 75). On a bend, a quarter turn from where you were looking could still be inside 75 degrees of the road. |
+| On screen within 20 s (2) | three places, 33 to 38 s | A slow Overpass was given its full 35 s before the OSM API was tried. After 8 s both are asked and the first to finish is used (`world.worker.js`, `downloadLive`). |
+| Street you stand on is named (2) | Ottawa, Rowena Village | A way with no name says what it is and what it lies off: "Service road off Lisgar Street" (`street-label.js`, `describeUnnamed`). The check accepts that; bare "Unnamed road" still fails. |
+| Buttons take a 36 px tap (1) | all six | Use my location, Change place and the Performance toggle are 36 px high. The "i" on a building label already took taps 10 px beyond its edge, which the audit now measures. |
+| Offered street can be taken (2) | Rowena Village, Paris | Audit fault: it looked for the same offer again. It now takes any street on offer. |
+
+Not addressed: drone view names one street or none where few are in the picture (three places) and tags no landmark where none is within reach (four places); the overview circle showed no names at Paris and Rowena Village; no signpost at Rowena Village.
+
+The report now compares each run with the last full run on the same browser: the change in each score, which checks now pass and which newly fail.
 
 Limits. It judges what can be measured: it cannot tell whether a label is true, a landmark looks right, or the walk feels good; those still need eyes. It needs the network and the tab in front (browsers slow timers in background tabs). The places are fixed points, so a score is comparable between versions, not a grade of the whole world. Timings include the map servers' own speed.
 

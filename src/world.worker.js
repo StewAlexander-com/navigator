@@ -80,12 +80,18 @@ const osmApiUrl=([south,west,north,east])=>`https://api.openstreetmap.org/api/0.
 // Live areas try Overpass, then the OSM API. Both providers reveal the bounding box to that service.
 // A rate limit (429/503) means slow down, not switch providers; an oversized or dense (504/timeout) square means shrink it.
 async function downloadLive(bbox, origin, report=null) {
-  try {return {...await download(overpassUrl(bbox),origin,false,report),provider:'Overpass'};}
-  catch(error){
-    if(error.oversized||error.retryMs||error.dense)throw error;
-    return {...await download(osmApiUrl(bbox),origin,false,report),provider:'OSM API'};
-  }
+  // v0.1.88: do not wait out a slow Overpass. It was given its full 35 s before the OSM API was tried, and on a slow
+  // day that was the whole wait before a place appeared (the audit measured 33 to 38 s). If Overpass has not
+  // finished in HEDGE_MS, the OSM API is asked as well and whichever finishes first is used.
+  const tag=(p,provider)=>p.then(r=>({...r,provider})),over=tag(download(overpassUrl(bbox),origin,false,report),'Overpass');
+  const strict=error=>error.oversized||error.retryMs||error.dense;
+  let first;try{first=await Promise.race([over,new Promise(done=>setTimeout(done,HEDGE_MS,'slow'))]);}
+  catch(error){if(strict(error))throw error;return tag(download(osmApiUrl(bbox),origin,false,report),'OSM API');}
+  if(first!=='slow')return first;
+  const api=tag(download(osmApiUrl(bbox),origin,false,null),'OSM API');over.catch(()=>{});api.catch(()=>{});
+  try{return await Promise.any([over,api]);}catch(error){const all=error.errors||[error];throw all.find(strict)||all[0];}
 }
+const HEDGE_MS=8000;
 // Download the square of `radius` around `center`; a dense or oversized response steps down through the smaller
 // half-sizes (1,000 → 400 → 250 m); only a dense square that fails at the smallest size falls to the OSM API.
 async function downloadSquare(center, radius, report=null){

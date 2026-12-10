@@ -1,4 +1,13 @@
 // Match the player to rendered road surfaces; no route or survey-accuracy claim.
+// v0.1.88: a way with no name is still somewhere. Say what it is and which named street it lies off ("Service road
+// off Lisgar Street"), in place of "Street name unavailable", which told you only that the map was silent.
+export const UNNAMED=Object.freeze({reach:150,words:{service:'Service road',track:'Track',footway:'Path',path:'Path',pedestrian:'Walkway',steps:'Steps',cycleway:'Cycle path',bridleway:'Bridle path'}});
+export function describeUnnamed(road,roads,player){
+ const what=UNNAMED.words[road.highway]||'Unnamed road';let best=null;
+ for(const r of roads){const name=String(r.name||'').trim();if(!name||UNNAMED.words[r.highway]&&r.highway!=='service')continue;
+  for(let i=1;i<r.points.length;i++){const a=r.points[i-1],b=r.points[i],dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;if(!l)continue;const t=Math.max(0,Math.min(1,((player.x-a[0])*dx+(player.y-a[1])*dy)/l)),d=Math.hypot(player.x-a[0]-t*dx,player.y-a[1]-t*dy);if(d<=UNNAMED.reach&&(!best||d<best.d))best={d,name};}}
+ return best?`${what} off ${best.name}`:what==='Unnamed road'?what:`Unnamed ${what.toLowerCase()}`;
+}
 export function nearestStreet(roads,player,previous=null){
  const candidates=[];
  for(const road of roads)for(let i=1;i<road.points.length;i++){
@@ -10,7 +19,7 @@ export function nearestStreet(roads,player,previous=null){
   if(surfaceDistance>3)continue;
   const path=['footway','path','pedestrian','steps','cycleway','bridleway'].includes(road.highway);
   const name=String(road.name||'').trim(),key=streetKey(road);
-  candidates.push({key,name:name||(path?'Path name unavailable':'Street name unavailable'),kind:path?'PATH':'STREET',distance,surfaceDistance,named:!!name,insideNamedStreet:!!name&&!path&&surfaceDistance===0});
+  candidates.push({key,name:name||describeUnnamed(road,roads,player),kind:path?'PATH':'STREET',distance,surfaceDistance,named:!!name,insideNamedStreet:!!name&&!path&&surfaceDistance===0});
  }
  candidates.sort((a,b)=>Number(b.insideNamedStreet)-Number(a.insideNamedStreet)||a.surfaceDistance-b.surfaceDistance||a.distance-b.distance||a.key.localeCompare(b.key));
  const best=candidates[0];if(!best)return null;

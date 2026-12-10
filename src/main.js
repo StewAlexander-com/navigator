@@ -18,7 +18,7 @@ import {DRONE,streetSpots,droneFly,droneHeight,droneWant,skylineNear,avoid,drone
 import {ARRIVAL,SURVEY,surveyView,surveyHeight,descentView,planDescent,approachBearing,footstep,readPassport,stampPassport,stampTilt} from './delight.js';
 import {parseCoordinates,searchPlaces,searchLandmarks,formatPoint,roadStart} from './places.js';
 import {visibleLabels,infoRows,fetchInfo,LABELS} from './building-labels.js';
-import {reverseLookup,compareAddress,wikiSummary,ADDRESS} from './addresses.js';
+import {reverseLookup,compareAddress,wikiSummary,localityAt,ADDRESS} from './addresses.js';
 import {miniLabels,osmLink,MINI} from './minimap.js';
 import {WAYDATA,PIN_COLORS,SIGN,findJunctions,pickSignposts,nextCrossing,pinPose,formatDistance,signScale,signZ} from './wayfinding-data.js';
 import './style.css';
@@ -421,10 +421,10 @@ worker.onmessage=({data})=>{
   if(data.origin.join()!==area.origin.join()||data.bbox.join()!==area.bbox.join())reanchor(data.origin,data.bbox);
   // An explored place (or the return to LA) starts at the centre of its square, like the demo.
   if(edge.stepping){edge.stepping=false;edge.asked=false;}
-  if(explore.pending){explore.active=!!explore.pending.point;explore.name=explore.pending.name;explore.point=explore.pending.point;explore.pending=null;explore.arrive=true;Object.assign(player,{x:0,y:0,pitch:0,travelBearing:null,chevronHeading:null});camera();}
+  if(explore.pending){explore.active=!!explore.pending.point;explore.name=explore.pending.name;if(explore.label&&explore.labelFor!==explore.pending.name)explore.label='';explore.point=explore.pending.point;explore.pending=null;explore.arrive=true;Object.assign(player,{x:0,y:0,pitch:0,travelBearing:null,chevronHeading:null});camera();}
   locate();
   area.live=data.live;area.radius=data.radius;area.provider=data.provider;area.cached=!!data.cached;area.kinds=data.kinds||null;area.prior=!!data.prior;metrics.responseBytes=data.bytes;
-  $('area-name').textContent=explore.active?explore.name:data.radius?'Live area around you':'Downtown Los Angeles';
+  $('area-name').textContent=explore.active?(explore.label||explore.name):data.radius?'Live area around you':'Downtown Los Angeles';
   area.context=data.context||null;worldLayer.setGround(area.context?.ground??0,area.context?.biome,area.context?.homes?.look??0);const eyebrow=area.context?`${area.context.setting} · ${area.context.climate}`.toUpperCase():'EXPLORING';$('area-eyebrow').textContent=eyebrow;$('area-eyebrow').title=eyebrow;
   $('data-state').textContent=`${data.live?'Live '+data.provider:'Bundled OSM'} · ${data.timestamp?data.timestamp.slice(0,10):data.radius?'this session':'fixed LA area'}${data.radius?` · ${data.radius*2} m square${data.cached?' · reused':''}`:''}`;
  }
@@ -437,6 +437,10 @@ worker.onmessage=({data})=>{
   // v0.1.76: you land looking DOWN THE STREET, not across it at the place you asked for. Of the road's two
   // directions, the one nearer the place, so it is ahead of you to one side and not behind you.
   {const on=roadAt(baseRoads,player.x,player.y,player.heading);if(on?.on){player.heading=on.along;camera();}}
+  // v0.1.88: arriving by coordinates (a link, the passport) the header showed bare numbers. It names the street you
+  // land on, then adds the town or district when one lookup says which.
+  if(explore.active&&/°/.test(explore.name||'')){const street=roadAt(baseRoads,player.x,player.y,player.heading)?.road?.name||'',named=explore.name,show=t=>{if(explore.name!==named)return;explore.label=t;explore.labelFor=named;$('area-name').textContent=t;};
+   if(street)show(street);const [lng,lat]=toLngLat(player.x,player.y,area.origin);localityAt(lat,lng).then(place=>{if(place)show(street&&!street.includes(place)?`${street}, ${place}`:street||place);});}
   // v0.1.75: start the fly-in here when this message brought the area's building outlines (it normally does). In
   // v0.1.74 the check for a pending fly-in sat above this line, so it was never started by the message that set it,
   // and fired later, at the next map update, mid-walk.

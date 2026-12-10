@@ -14,7 +14,7 @@ import {place, placedRect, overlapCount, intersects, fitPill} from './layout.js'
 import {standingHeight} from './structures.js';
 import {latestRelease,addressArchive} from './overture.js';
 import {followStep,roadAt,streetTowards,streetNamed} from './road-follow.js';
-import {DRONE,droneFly,droneHeight,droneWant,skylineNear,avoid,droneEye,droneFocus,riseView,streetTags,landmarkTags,screenAngle,separate} from './drone.js';
+import {DRONE,streetSpots,droneFly,droneHeight,droneWant,skylineNear,avoid,droneEye,droneFocus,riseView,streetTags,landmarkTags,screenAngle,separate} from './drone.js';
 import {ARRIVAL,SURVEY,surveyView,surveyHeight,descentView,planDescent,approachBearing,footstep,readPassport,stampPassport,stampTilt} from './delight.js';
 import {parseCoordinates,searchPlaces,searchLandmarks,formatPoint,roadStart} from './places.js';
 import {visibleLabels,infoRows,fetchInfo,LABELS} from './building-labels.js';
@@ -612,7 +612,7 @@ function droneFrame(dt,now){
 // Tags on the picture: street names lying along their streets, landmark names over their buildings, and where you are.
 function placeDrone(project){
  if(!drone)return;const box=$('drone-tags'),now=performance.now();
- if(now-droneTags.at>300){droneTags.at=now;droneTags.streets=streetTags(baseRoads.length?baseRoads:roads,drone.x,drone.y);droneTags.marks=landmarkTags(labels.anchors,drone.x,drone.y);}
+ if(now-droneTags.at>300){droneTags.at=now;droneTags.streets=streetSpots(baseRoads.length?baseRoads:roads,drone.x,drone.y);droneTags.marks=landmarkTags(labels.anchors,drone.x,drone.y);}
  const live=new Set(),boxes=[],items=[];
  const el=(key,cls,html)=>{let e=droneTags.pool.get(key);if(!e){e=document.createElement('div');e.className=cls;e.innerHTML=html;box.append(e);droneTags.pool.set(key,e);}live.add(key);return e;};
  const mark=$('drone-you');let you=project(player.x,player.y,(player.z||0)+2);
@@ -622,7 +622,12 @@ function placeDrone(project){
  mark.hidden=!!drone.rise;mark.classList.toggle('edge',off);mark.firstChild.textContent=off?'You are this way':'You are here';mark.style.left=you.x+'px';mark.style.top=you.y+'px';boxes.push({x:you.x,y:you.y-18,w:130,h:40});items.push(null);
  for(const m of droneTags.marks){const a=project(m.x,m.y,m.z);if(!a.visible)continue;const e=el('m:'+m.id,'drone-mark'+(m.major?' major':''),`<b></b><span></span>`);e.firstChild.textContent=m.name;e.lastChild.textContent=m.sub;
   boxes.push({x:a.x,y:a.y,w:e.offsetWidth||150,h:e.offsetHeight||34});items.push({e,x:a.x,y:a.y,rot:0});}
- for(const t of droneTags.streets){const a=project(t.x,t.y,.5),b=project(t.x+t.dx*12,t.y+t.dy*12,.5);if(!a.visible||!b.visible)continue;const e=el('s:'+t.name+':'+t.order,'drone-street','');e.textContent=t.name;
+ // Of the places offered along each street, the ones in the picture and clear of the panels, three a street at most
+ // and no two of one street within 240 px; 22 tags in all.
+ const W0=innerWidth,H0=innerHeight,open=(x,y)=>x>20&&x<W0-20&&y>70&&y<H0-190&&!(y<290&&(x<Math.min(320,W0*.42)||Math.abs(x-W0/2)<95||x>W0-215)),used=new Map();let count=0;
+ for(const t of droneTags.streets){if(count>=DRONE.streets)break;const a=project(t.x,t.y,.5),b=project(t.x+t.dx*12,t.y+t.dy*12,.5);if(!a.visible||!b.visible||!open(a.x,a.y))continue;
+  const mine=used.get(t.name)||[];if(mine.length>=DRONE.perStreet||mine.some(p=>Math.hypot(p.x-a.x,p.y-a.y)<240))continue;mine.push(a);used.set(t.name,mine);count++;
+  const e=el('s:'+t.name+':'+mine.length,'drone-street','');e.textContent=t.name;
   const rot=screenAngle(a,b),r=rot*Math.PI/180,w=e.offsetWidth||90,h=e.offsetHeight||18;boxes.push({x:a.x,y:a.y,w:Math.abs(Math.cos(r))*w+Math.abs(Math.sin(r))*h,h:Math.abs(Math.sin(r))*w+Math.abs(Math.cos(r))*h});items.push({e,x:a.x,y:a.y,rot});}
  const keep=new Set(separate(boxes));
  // Not under the panels: the place block (top left), compass (top centre), overview circle (top right), controls (bottom).

@@ -13,12 +13,14 @@ export const DRONE = Object.freeze({
   column: 4,         // metres the climb into drone view keeps from any building
   rise: 2400,        // ms for the climb into drone view
   back_ms: 2600,     // ms for the fly-in back to street view
-  back: .85,         // the camera sits this many heights behind the point it looks at, so the view is oblique (about 50 degrees down)
+  back: 1.25,        // the camera sits this many heights behind the point it looks at: about 39 degrees down. (.85 until v0.1.86: so steep that only one or two streets were in the picture.)
   ease: 1.2,         // seconds for the height to settle when the skyline changes
   reach: 320,        // metres from the point looked at within which streets and landmarks are tagged
   streets: 22,       // street tags on screen at most
   perStreet: 3,      // tags for one street at most
   repeat: 170,       // metres between two tags of the same street
+  spots: 8,          // places along one street offered for its tags; the page uses those that are on screen
+  spacing: 45,       // metres between those places
   landmarks: 8,      // landmark tags at most
   names: 4           // other named buildings, when there is room
 });
@@ -84,9 +86,11 @@ export function droneFly(d, input, solids, height = d.height) {
 export function riseView(u, from, to) {const t = Math.max(0, Math.min(1, u)), k = t * t * (3 - 2 * t), mix = (a, b) => ({x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k}); return {eye: mix(from.eye, to.eye), look: mix(from.look, to.look), done: t >= 1};}
 // Where the camera is: behind the point looked at, on the reverse of the heading.
 export function droneEye(d) {const h = d.heading * Math.PI / 180, back = d.height * DRONE.back; return {x: d.x - Math.sin(h) * back, y: d.y - Math.cos(h) * back, z: d.height};}
-// Street tags: for each named street within reach of (x, y), up to `perStreet` points along it at least `repeat`
-// apart, each with the street's direction there so the tag can lie along it. Bigger roads first, then nearer.
-export function streetTags(roads, x, y, {reach = DRONE.reach, max = DRONE.streets} = {}) {
+// Street tags: for each named street within reach of (x, y), up to `per` points along it at least `apart` metres
+// from each other, each with the street's direction there so the tag can lie along it. Bigger roads first, then
+// nearer. `streetSpots` is the same with more, closer points: candidates, of which the page shows the ones on screen.
+export const streetSpots = (roads, x, y) => streetTags(roads, x, y, {max: 400, per: DRONE.spots, apart: DRONE.spacing});
+export function streetTags(roads, x, y, {reach = DRONE.reach, max = DRONE.streets, per = DRONE.perStreet, apart = DRONE.repeat} = {}) {
   const byName = new Map();
   for (const road of roads || []) {
     const p = road.points; if (!road.name || !p || p.length < 2 || !(road.highway in RANK)) continue;
@@ -100,7 +104,7 @@ export function streetTags(roads, x, y, {reach = DRONE.reach, max = DRONE.street
   const out = [];
   for (const list of byName.values()) {
     list.sort((a, b) => a.d - b.d); const kept = [];
-    for (const c of list) {if (kept.length >= DRONE.perStreet) break; if (kept.every(k => Math.hypot(k.x - c.x, k.y - c.y) >= DRONE.repeat)) kept.push(c);}
+    for (const c of list) {if (kept.length >= per) break; if (kept.every(k => Math.hypot(k.x - c.x, k.y - c.y) >= apart)) kept.push(c);}
     const rank = Math.min(...list.map(c => c.rank)); kept.forEach((c, n) => out.push({...c, rank, order: n}));
   }
   return out.sort((a, b) => a.order - b.order || a.rank - b.rank || a.d - b.d).slice(0, max);
@@ -114,7 +118,7 @@ export function landmarkTags(anchors, x, y, {reach = DRONE.reach} = {}) {
     const name = a.title || a.name; if (!name || (a.tier && a.tier !== 'name') || a.special === 'food' || (a.special !== 'landmark' && a.nameBasis)) continue;
     const key = a.buildingId ?? a.id ?? name; if (seen.has(key) || seen.has(name)) continue;
     const d = Math.hypot(a.x - x, a.y - y); if (d > reach) continue; seen.add(key); seen.add(name);
-    (a.special === 'landmark' ? major : named).push({id: key, name, sub: a.sub || '', x: a.x, y: a.y, z: (a.height || a.z || 6) + 4, d, major: a.special === 'landmark'});
+    (a.special === 'landmark' ? major : named).push({id: key, name, sub: (a.sub || '').length > 32 ? '' : a.sub || '', x: a.x, y: a.y, z: (a.height || a.z || 6) + 4, d, major: a.special === 'landmark'});
   }
   const near = (a, b) => a.d - b.d;
   return [...major.sort(near).slice(0, DRONE.landmarks), ...named.sort(near).slice(0, DRONE.names)];

@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.86 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.87 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.86: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.87: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -127,6 +127,14 @@ The unit tests check functions. Most of the faults found in use were not in any 
 
 **Beyond faults.** The report has two further sections. *Enhancements the measurements point to*: ten rules that propose an in-scope change where the evidence is there, naming the places it was seen (an unnamed street under you, no landmark to tag from the air, a card with under three facts, following a sidewalk in place of its street, a wait over ten seconds). *Worth weighing, not measurable yet*: eight candidate features (a destination to walk to, a trail, tap a street in drone view, "what am I looking at?", a passport quiz, the living sky, solid buildings, the drone with GPS), each with the check that would show it worked.
 
+**The first run (v0.1.86, six places, 470 s) scored 75, and most of what it failed was the audit's own fault.** Recorded here because an instrument has to be checked before its readings are believed:
+
+- It "landed" with a letter key, which the page ignores, so every visit walked and turned while still in the air: walking measured 0 m at all six places, and "the descent finds a clear path" failed at all six. Walking by hand on the same page moved 23 m. It now lands with a tap, as a person does.
+- A probe that ran out of time was abandoned but kept running, pressing keys under the next probe. Abandoned probes now stop at their next wait.
+- Having seen a street offered while turning, it could not always turn back to it. It now steps back until the same offer shows.
+
+What it found that was true: the drone view named one street or none at four of six places and tagged no landmark at any, because the view looked 50 degrees down and held little ground (fixed in v0.1.87: 39 degrees, and tags are chosen among the places along each street that are actually in the picture); arriving by coordinates leaves the header as bare numbers (now an enhancement rule); the place took 34 to 39 s to appear at four places; the streets under you at Ottawa and Rowena Village have no name; five buttons are under 36 px.
+
 Limits. It judges what can be measured: it cannot tell whether a label is true, a landmark looks right, or the walk feels good; those still need eyes. It needs the network and the tab in front (browsers slow timers in background tabs). The places are fixed points, so a score is comparable between versions, not a grade of the whole world. Timings include the map servers' own speed.
 
 ### Drone view (v0.1.84)
@@ -134,7 +142,7 @@ Limits. It judges what can be measured: it cannot tell whether a label is true, 
 An aid to finding your way and to seeing how a place is laid out: a second viewpoint above where you are (`drone.js`; camera, button and tags in `main.js`).
 
 - **It is not you.** The drone is a point the camera looks at. Flying it never changes your position; leaving puts you back in first person exactly where you stood, facing as you were. A "You are here" marker stays on your spot.
-- **Level flight, 15 mph.** 6.7 m/s forward, back or sideways, turning at the ground's rate. No climbing or diving: the height is set for you, 130 m or 40 m above the general skyline nearby (the height 85% of buildings stand under), to 260 m, eased as the skyline changes. The view looks about 50 degrees down.
+- **Level flight, 15 mph.** 6.7 m/s forward, back or sideways, turning at the ground's rate. No climbing or diving: the height is set for you, 130 m or 40 m above the general skyline nearby (the height 85% of buildings stand under), to 260 m, eased as the skyline changes. The view looks about 39 degrees down (50 until v0.1.86).
 - **It flies round what is taller.** A lone tower does not lift the drone over itself. Any building that reaches within 15 m of the drone's height is an obstacle: the camera keeps 14 m from its outline, and where it is blocked it slides along the outline, keeping to the side it first took, until it is past (`avoid`, `droneFly`).
 - **Going up.** Pressing the button climbs straight up from your own eyes in 2.4 s to look ahead from above your spot. If a building is in the way of the climb (you are inside one, or against a wall) the climb leans just clear of it. Straight after the climb you are below the picture, so the marker waits at the edge on your side ("You are this way").
 - **Coming back.** Leaving holds above your spot, facing as the drone did, until the buildings around you are loaded again, then makes the same building-checked descent as an arrival in 2.6 s, landing you where you stood. With reduced motion both are a cut.

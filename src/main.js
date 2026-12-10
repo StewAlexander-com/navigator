@@ -14,6 +14,7 @@ import {place, placedRect, overlapCount, intersects, fitPill} from './layout.js'
 import {standingHeight} from './structures.js';
 import {latestRelease,addressArchive} from './overture.js';
 import {followStep,roadAt,streetTowards,streetNamed} from './road-follow.js';
+import {DRONE,droneFly,droneHeight,droneWant,skylineNear,avoid,droneEye,droneFocus,riseView,streetTags,landmarkTags,screenAngle,separate} from './drone.js';
 import {ARRIVAL,SURVEY,surveyView,surveyHeight,descentView,planDescent,approachBearing,footstep,readPassport,stampPassport,stampTilt} from './delight.js';
 import {parseCoordinates,searchPlaces,searchLandmarks,formatPoint,roadStart} from './places.js';
 import {visibleLabels,infoRows,fetchInfo,LABELS} from './building-labels.js';
@@ -246,7 +247,7 @@ function renderProgress(){
 const PHASES={downloading:'',parsing:'parsing OSM data',building:'building geometry'};
 // `live` refreshes the fixed LA box; `center` loads a square around (or ahead of) the GPS `fix`, reusing a square the worker
 // already holds unless `fresh`; neither → bundled snapshot.
-function request({live=false,center=null,radius=null,fix=null,fresh=false,lean=false}={}){if(busy)return false;busy=true;$('refresh').disabled=true;worker.postMessage({type:'load',aerial:!calm.matches&&positioning.state.mode!=='gps',id:++requestId,url:new URL('osm-snapshot.json',document.baseURI).href,live,center,radius,fix,fresh,lean,heading:player.travelBearing??player.heading,x:center?0:player.x,y:center?0:player.y});beginProgress('area',center?'Downloading the OpenStreetMap area around you':live?'Refreshing this area from OpenStreetMap':'Loading the bundled OpenStreetMap area');return true;}
+function request({live=false,center=null,radius=null,fix=null,fresh=false,lean=false}={}){if(busy)return false;if(drone)leaveDrone(false);busy=true;$('refresh').disabled=true;worker.postMessage({type:'load',aerial:!calm.matches&&positioning.state.mode!=='gps',id:++requestId,url:new URL('osm-snapshot.json',document.baseURI).href,live,center,radius,fix,fresh,lean,heading:player.travelBearing??player.heading,x:center?0:player.x,y:center?0:player.y});beginProgress('area',center?'Downloading the OpenStreetMap area around you':live?'Refreshing this area from OpenStreetMap':'Loading the bundled OpenStreetMap area');return true;}
 // Dynamic resolution (v0.1.42): while moving, a frame interval held above `slowMs` lowers the render scale a step, and
 // one held under `fastMs` raises it back, never above the device (capped at 1.5) or below `min`.
 const RESOLUTION=Object.freeze({max:Math.min(devicePixelRatio,1.5),min:Math.min(devicePixelRatio,.75),step:.25,slowMs:40,fastMs:24,lowerAfterMs:1500,raiseAfterMs:5000});
@@ -302,7 +303,7 @@ if(window.ResizeObserver){const watch=new ResizeObserver(scheduleLayout);for(con
 map.on('load',()=>{worldLayer=createWorldLayer(player,metrics,project=>{
  // The street pill sits on the current street where the view meets it (labelPoint) and shows whenever that point is on
  // screen; the layout resolver nudges (or, with no room, shrinks) it off other overlays using the cached obstacle rects.
- placeBuildingPills(project);placeGo(project);
+ placeBuildingPills(project);placeGo(project);placeDrone(project);
  const pill=$('street-pill'),point=street?labelPoint(labelSegments,player):[player.x+Math.sin(player.heading*Math.PI/180)*4.5,player.y+Math.cos(player.heading*Math.PI/180)*4.5,1.65+(player.z||0)],anchor=point?project(...point):{visible:false};
  const margin=24;pill.hidden=!anchor.visible||anchor.x<margin||anchor.x>innerWidth-margin||anchor.y<margin||anchor.y>innerHeight-margin;overlays.labelPoint=point;if(pill.hidden){overlays.street=null;overlays.overlaps=overlays.baseOverlaps??overlays.overlaps;return;}
  anchor.y=Math.min(anchor.y,innerHeight-140);
@@ -315,8 +316,11 @@ map.getCanvas().addEventListener('webglcontextlost',e=>{e.preventDefault();stop(
 // Arrival fly-in and footsteps (delight.js). `arrival` is set when you land somewhere new; `steps` is the walk rhythm.
 const calm=matchMedia('(prefers-reduced-motion: reduce)');let arrival=null,pendingFly=false;
 // Seen from above (the arrival), buildings need the tall flat roofs the street view leaves out (world.js, `aerial`).
-const air=()=>!!arrival||pendingFly||!!explore.arrive;const steps={phase:0,level:0,lift:0};
+const air=()=>!!arrival||pendingFly||!!explore.arrive||!!drone;const steps={phase:0,level:0,lift:0};
 function camera(){player.deck=standingHeight(bridges,player.x,player.y,player.deck);player.z=player.deck;const h=player.heading*Math.PI/180,z=1.65+(player.z||0)+viewLift+steps.lift;
+ if(drone){let e=droneEye(drone),look={x:drone.x,y:drone.y,z:0};
+  if(drone.rise){const v=riseView((performance.now()-drone.rise.t0)/DRONE.rise,{eye:{x:player.x,y:player.y,z},look:{x:player.x+Math.sin(h)*20,y:player.y+Math.cos(h)*20,z}},{eye:e,look});e=v.eye;look=v.look;if(v.done)drone.rise=null;}
+  map.jumpTo(map.calculateCameraOptionsFromTo(toLngLat(e.x,e.y,area.origin),e.z,toLngLat(look.x,look.y,area.origin),look.z));return;}
  if(arrival){
   // Survey, then descent (delight.js). Both look from a point `back` metres from you on `bearing`, `height` up.
   const now=performance.now(),place=(bearing,back)=>{const b=bearing*Math.PI/180;return toLngLat(player.x-Math.sin(b)*back,player.y-Math.cos(b)*back,area.origin);};
@@ -324,7 +328,7 @@ function camera(){player.deck=standingHeight(bridges,player.x,player.y,player.de
    const v=surveyView((now-arrival.t0)/1000,arrival.from,arrival.height);arrival.bearing=v.bearing;
    map.jumpTo(map.calculateCameraOptionsFromTo(place(v.bearing,v.back),v.height,toLngLat(player.x,player.y,area.origin),player.z||0));
    if((now-arrival.t0)/1000>=SURVEY.max)land();return;}
-  const v=descentView((now-arrival.t1)/ARRIVAL.ms,arrival.plan,z),to=toLngLat(player.x+Math.sin(h)*v.ahead,player.y+Math.cos(h)*v.ahead,area.origin);
+  const v=descentView((now-arrival.t1)/(arrival.ms||ARRIVAL.ms),arrival.plan,z),to=toLngLat(player.x+Math.sin(h)*v.ahead,player.y+Math.cos(h)*v.ahead,area.origin);
   map.jumpTo(map.calculateCameraOptionsFromTo(place(v.bearing,v.back),v.height,to,v.lookHeight+(player.z||0)));if(v.done){arrival=null;document.body.classList.remove('arriving','surveying');}return;}
  const eye=toLngLat(player.x,player.y,area.origin),ahead=toLngLat(player.x+Math.sin(h)*20,player.y+Math.cos(h)*20,area.origin);map.jumpTo(map.calculateCameraOptionsFromTo(eye,z,ahead,z+Math.tan(player.pitch*Math.PI/180)*20));}
 // While it runs the street pill, building labels and notices are hidden (body.arriving): from the air they point at
@@ -424,7 +428,7 @@ worker.onmessage=({data})=>{
   area.context=data.context||null;worldLayer.setGround(area.context?.ground??0,area.context?.biome,area.context?.homes?.look??0);const eyebrow=area.context?`${area.context.setting} · ${area.context.climate}`.toUpperCase():'EXPLORING';$('area-eyebrow').textContent=eyebrow;$('area-eyebrow').title=eyebrow;
   $('data-state').textContent=`${data.live?'Live '+data.provider:'Bundled OSM'} · ${data.timestamp?data.timestamp.slice(0,10):data.radius?'this session':'fixed LA area'}${data.radius?` · ${data.radius*2} m square${data.cached?' · reused':''}`:''}`;
  }
- if(data.labels){labels.anchors=data.labels.anchors;labels.blockers=data.labels.blockers;labels.solids=data.labels.solids||data.labels.blockers;labels.addresses=data.labels.addresses||null;labels.measured=data.labels.measured||null;labels.pose=null;}
+ if(data.labels){labels.anchors=data.labels.anchors;labels.blockers=data.labels.blockers;labels.solids=data.labels.solids||data.labels.blockers;labels.addresses=data.labels.addresses||null;labels.measured=data.labels.measured||null;labels.pose=null;}if(arrival?.returning&&arrival.phase==='survey'&&data.labels)land();
  // The fly-in starts once this area's building outlines are in hand: its height and its way down depend on them.
  if(pendingFly){pendingFly=false;flyIn();}
  if(data.bridges){bridges=data.bridges;worldLayer.setBridges(bridges);player.deck=null;}
@@ -523,6 +527,7 @@ function updateUI(){updateStreetLabel();syncBuildingPills();updateWayfinding();i
  $('measurements').replaceChildren(...entries.flatMap(([label,value])=>{const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;return[dt,dd];}));scheduleLayout();}
 function loop(now){frameId=0;if(!ready||document.hidden)return;const dt=Math.min((now-lastTime)/1000,.05);const interval=now-lastTime;lastTime=now;
  if(interval>0&&interval<200){metrics.frameMs=metrics.frameMs?metrics.frameMs*.9+interval*.1:interval;metrics.fps=1000/metrics.frameMs;if(keys.size||drag)adaptResolution(now);}
+ if(drone){droneFrame(dt,now);return;}
  const live=positioning.state.mode==='gps',sensorCompass=live&&positioning.state.compass==='on'&&gps.rawHeading!==null,compass=sensorCompass&&followCompass&&!drag;
  // Above walking pace the camera heading blends from the compass toward the GPS course; below it this is the compass alone.
  gps.blend=live?courseWeight(gps.speed,positioning.state.compassAccuracy):0;
@@ -571,11 +576,63 @@ const follow={off:false,back:null};
 // view is turned toward (the only way a street with no name can be chosen). Either way you are carried onto that
 // street, facing down it, and forward then follows it. Manual mode only: with GPS on, your position is the receiver's.
 const pick={target:null,at:0,blades:[]};let glide=null;
+// DRONE VIEW (v0.1.84, drone.js). A second viewpoint above where you are: it flies level at 15 mph, and moving it
+// never moves you. `drone` is the point it looks at ({x, y, heading, height}); null in first person.
+let drone=null;const droneTags={at:0,streets:[],marks:[],pool:new Map()};
+function enterDrone(){
+ if(!ready||drone||arrival||glide)return;if(positioning.state.mode==='gps'){notice('Drone view works in manual mode. Turn GPS off to use it.',5000);return;}
+ stop();
+ // Straight up from where you stand, to look ahead from above. If a building stands in the way of the climb (you
+ // are inside one or against its wall), the climb leans just clear of it.
+ const height=droneWant(skylineNear(labels.solids,player.x,player.y)),up=avoid({x:player.x,y:player.y},labels.solids,-Infinity,DRONE.column),clear=avoid(up,labels.solids,height),at=droneFocus(clear,player.heading,height);
+ drone={x:at.x,y:at.y,heading:player.heading,height,rise:calm.matches?null:{t0:performance.now()}};droneTags.at=0;
+ document.body.classList.add('droning');$('drone').textContent='Back to street view';$('drone').setAttribute('aria-pressed','true');
+ $('arrival-name').textContent='Drone view';$('arrival-facts').textContent='You have not moved. Fly with the arrows; drag to turn.';
+ busy=true;worker.postMessage({type:'rebuild',aerial:true,id:++requestId,x:drone.x,y:drone.y,heading:drone.heading});camera();start();}
+function leaveDrone(rebuild=true){
+ if(!drone)return;const was=drone;drone=null;keys.clear();document.body.classList.remove('droning');$('drone').textContent='Drone view';$('drone').setAttribute('aria-pressed','false');
+ for(const el of droneTags.pool.values())el.remove();droneTags.pool.clear();$('drone-you').hidden=true;
+ if(!rebuild)return;
+ // A short fly-in back to where you stand: hold above your spot, facing as the drone did, until the buildings
+ // around you are known again, then the same building-checked descent as an arrival, quicker (delight.js).
+ const fly=!calm.matches;busy=true;worker.postMessage({type:'rebuild',aerial:fly,id:++requestId,x:player.x,y:player.y,heading:player.travelBearing??player.heading});
+ if(fly){const on=roadAt(roads,player.x,player.y,player.heading);arrival={phase:'survey',t0:performance.now(),from:was.heading,height:was.height,road:on?.on?on.along:null,bearing:was.heading,plan:null,t1:0,ms:DRONE.back_ms,returning:true};
+  $('arrival-name').textContent='';$('arrival-facts').textContent='';document.body.classList.add('arriving');
+  const tick=()=>{if(!arrival)return;camera();if(arrival)requestAnimationFrame(tick);else{camera();updateUI();drawMini();start();}};requestAnimationFrame(tick);}
+ else{camera();updateUI();drawMini();start();}}
+function droneFrame(dt,now){
+ const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown')),s=Number(keys.has('KeyD'))-Number(keys.has('KeyA')),turn=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
+ if(drone.rise){camera();frameId=requestAnimationFrame(loop);return;}
+ const sky=skylineNear(labels.solids,drone.x,drone.y),height=droneHeight(drone.height,sky,dt);
+ // The camera is the drone: it stays out of anything that reaches its height and slides round it (drone.js).
+ const moved=droneFly(drone,{f,s,turn,dt},labels.solids,height),[bx,by]=boundedToArea(moved.x,moved.y,area.bbox,area.origin);
+ drone={...moved,x:bx,y:by};camera();
+ if(!busy&&Math.hypot(drone.x-lastBuild[0],drone.y-lastBuild[1])>25){busy=true;worker.postMessage({type:'rebuild',aerial:true,id:++requestId,x:drone.x,y:drone.y,heading:drone.heading});}
+ if(keys.size||drag||Math.abs(drone.height-droneWant(sky))>.5)frameId=requestAnimationFrame(loop);}
+// Tags on the picture: street names lying along their streets, landmark names over their buildings, and where you are.
+function placeDrone(project){
+ if(!drone)return;const box=$('drone-tags'),now=performance.now();
+ if(now-droneTags.at>300){droneTags.at=now;droneTags.streets=streetTags(baseRoads.length?baseRoads:roads,drone.x,drone.y);droneTags.marks=landmarkTags(labels.anchors,drone.x,drone.y);}
+ const live=new Set(),boxes=[],items=[];
+ const el=(key,cls,html)=>{let e=droneTags.pool.get(key);if(!e){e=document.createElement('div');e.className=cls;e.innerHTML=html;box.append(e);droneTags.pool.set(key,e);}live.add(key);return e;};
+ const mark=$('drone-you');let you=project(player.x,player.y,(player.z||0)+2);
+ // Off the picture (straight after the climb you are below the camera): the marker waits at the edge, on your side.
+ const off=!you.visible||you.x<40||you.x>innerWidth-40||you.y<90||you.y>innerHeight-200;
+ if(off){const h=drone.heading*Math.PI/180,dx=player.x-drone.x,dy=player.y-drone.y,r=dx*Math.cos(h)-dy*Math.sin(h),f=dx*Math.sin(h)+dy*Math.cos(h),l=Math.hypot(r,f)||1;you={x:Math.min(innerWidth-90,Math.max(90,innerWidth/2+r/l*innerWidth*.42)),y:Math.min(innerHeight-210,Math.max(110,innerHeight/2-f/l*innerHeight*.42))};}
+ mark.hidden=!!drone.rise;mark.classList.toggle('edge',off);mark.firstChild.textContent=off?'You are this way':'You are here';mark.style.left=you.x+'px';mark.style.top=you.y+'px';boxes.push({x:you.x,y:you.y-18,w:130,h:40});items.push(null);
+ for(const m of droneTags.marks){const a=project(m.x,m.y,m.z);if(!a.visible)continue;const e=el('m:'+m.id,'drone-mark'+(m.major?' major':''),`<b></b><span></span>`);e.firstChild.textContent=m.name;e.lastChild.textContent=m.sub;
+  boxes.push({x:a.x,y:a.y,w:e.offsetWidth||150,h:e.offsetHeight||34});items.push({e,x:a.x,y:a.y,rot:0});}
+ for(const t of droneTags.streets){const a=project(t.x,t.y,.5),b=project(t.x+t.dx*12,t.y+t.dy*12,.5);if(!a.visible||!b.visible)continue;const e=el('s:'+t.name+':'+t.order,'drone-street','');e.textContent=t.name;
+  const rot=screenAngle(a,b),r=rot*Math.PI/180,w=e.offsetWidth||90,h=e.offsetHeight||18;boxes.push({x:a.x,y:a.y,w:Math.abs(Math.cos(r))*w+Math.abs(Math.sin(r))*h,h:Math.abs(Math.sin(r))*w+Math.abs(Math.cos(r))*h});items.push({e,x:a.x,y:a.y,rot});}
+ const keep=new Set(separate(boxes));
+ items.forEach((it,i)=>{if(!it)return;const on=keep.has(i)&&it.x>20&&it.x<innerWidth-20&&it.y>70&&it.y<innerHeight-40;it.e.classList.toggle('on',on);if(on){it.e.style.left=it.x+'px';it.e.style.top=it.y+'px';it.e.style.rotate=it.rot?it.rot.toFixed(1)+'deg':'';}});
+ for(const [key,e] of droneTags.pool)if(!live.has(key)){e.remove();droneTags.pool.delete(key);}
+}
 const PATHS=new Set(['footway','path','pedestrian','steps','cycleway','bridleway']);
 const streetWord=t=>t.name||(PATHS.has(t.highway)?'this unnamed path':t.highway==='service'?'this unnamed service road':t.highway==='track'?'this unnamed track':'this unnamed road');
 const dialogOpen=()=>!!document.querySelector('dialog[open]');
 function placeGo(project){
- const b=$('street-go'),idle=ready&&!glide&&!arrival&&positioning.state.mode!=='gps'&&!dialogOpen(),now=performance.now();
+ const b=$('street-go'),idle=ready&&!glide&&!arrival&&!drone&&positioning.state.mode!=='gps'&&!dialogOpen(),now=performance.now();
  if(!idle){pick.target=null;pick.blades=[];b.hidden=true;return;}
  if(now-pick.at>160){pick.at=now;pick.target=streetTowards(roads,player);
   const t=pick.target,text=t?(t.name?`Go down ${t.name}`:`Go down ${streetWord(t)}?`):'';if(t&&b.textContent!==text)b.textContent=text;}
@@ -585,7 +642,7 @@ function placeGo(project){
  pick.blades=[];for(const s of way.signs||[]){const d=Math.hypot(s.x-player.x,s.y-player.y),k=signScale(d);[3.38,2.92].forEach((z,j)=>{const at=project(s.x,s.y,(player.z||0)+signZ(z*1.25,k));if(at.visible)pick.blades.push({x:at.x,y:at.y,name:s.names[j],wx:s.x,wy:s.y,w:70*k*12/Math.max(6,d),h:14*k*12/Math.max(6,d)});});}
 }
 function goDown(to){
- if(!to||glide||positioning.state.mode==='gps')return;stop();pick.target=null;$('street-go').hidden=true;
+ if(!to||glide||drone||positioning.state.mode==='gps')return;stop();pick.target=null;$('street-go').hidden=true;
  const d=Math.hypot(to.x-player.x,to.y-player.y);glide={t0:performance.now(),ms:calm.matches?0:Math.min(2600,Math.max(600,d/14*1000)),from:{x:player.x,y:player.y,heading:player.heading},to};
  const tick=()=>{if(!glide)return;const g=glide,u=g.ms?Math.min(1,(performance.now()-g.t0)/g.ms):1,k=u*u*(3-2*u);
   const [bx,by]=boundedToArea(g.from.x+(g.to.x-g.from.x)*k,g.from.y+(g.to.y-g.from.y)*k,area.bbox,area.origin);player.x=bx;player.y=by;player.heading=g.from.heading+headingDelta(g.from.heading,g.to.heading)*k;
@@ -594,6 +651,7 @@ function goDown(to){
  requestAnimationFrame(tick);
 }
 $('street-go').onclick=()=>goDown(pick.target);
+$('drone').onclick=()=>drone?leaveDrone():enterDrone();addEventListener('keydown',e=>{if(e.code==='Escape'&&drone&&!document.querySelector('dialog[open]'))leaveDrone();});
 $('offroad-yes').onclick=()=>{follow.off=true;follow.back=null;$('offroad-dialog').close();notice('Off road. Step back onto any road to follow it again.',4000);start();};
 $('offroad-no').onclick=()=>{const b=follow.back;follow.back=null;$('offroad-dialog').close();if(b){Object.assign(player,{x:b.x,y:b.y,heading:b.heading});camera();updateUI();drawMini();}start();};
 // Closing it any other way (Escape) is a "no".
@@ -615,11 +673,12 @@ $('map').addEventListener('pointerdown',e=>{if(!ready||drag||e.button!==0||!e.is
 $('map').addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;
  const peek=positioning.state.mode==='gps'&&positioning.state.compass==='on'&&followCompass;
  // A sweep across 80% of the viewport covers a full circle, in either direction, without a yaw limit.
+ if(drone){drone.heading+=(e.clientX-drag.x)*.18;drag.x=e.clientX;drag.y=e.clientY;camera();start();return;}
  player.heading+=(e.clientX-drag.x)*(peek?360/Math.max(1,$('map').clientWidth*.8):.18);
  player.pitch=Math.max(-20,Math.min(4,player.pitch-(e.clientY-drag.y)*.12));drag.x=e.clientX;drag.y=e.clientY;camera();updateUI();drawMini();start();});
 // A short tap with little movement on a street-level pin (within 44 px of it) opens that place's details card.
 function endLook(e){if(!drag||e.pointerId!==drag.id)return;const tap=e.type==='pointerup'&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<8&&performance.now()-drag.t<500;drag=null;applyMode();start();
- if(!tap)return;let best=null;for(const s of way.screen){const d=Math.hypot(e.clientX-s.x,e.clientY-Math.min(Math.max(e.clientY,s.y-14),s.y+40));if(d<44&&(!best||d<best.d))best={d,p:s.p};}if(best){openBuilding(best.p.id,best.p.v?.title||best.p.name,null,best.p.v);return;}
+ if(!tap||drone)return;let best=null;for(const s of way.screen){const d=Math.hypot(e.clientX-s.x,e.clientY-Math.min(Math.max(e.clientY,s.y-14),s.y+40));if(d<44&&(!best||d<best.d))best={d,p:s.p};}if(best){openBuilding(best.p.id,best.p.v?.title||best.p.name,null,best.p.v);return;}
  // A tap on a signpost's blade takes you down the street it names (v0.1.79).
  let sign=null;for(const b of pick.blades){const dx=Math.abs(e.clientX-b.x),dy=Math.abs(e.clientY-b.y);if(dx<Math.max(48,b.w)&&dy<Math.max(22,b.h)&&(!sign||dy<sign.dy))sign={dy,b};}
  if(sign){const b=sign.b,to=streetNamed(roads,b.name,[b.wx,b.wy],(Math.atan2(b.wx-player.x,b.wy-player.y)*180/Math.PI+360)%360,player);if(to)goDown(to);}}
@@ -697,4 +756,4 @@ applyMode();
 if(import.meta.env.DEV)window.navigatorTeleport=(x,y,heading=player.heading,pitch=player.pitch,lift=0)=>{viewLift=lift;Object.assign(player,{x,y,heading,pitch,deck:null});camera();updateUI();start();};
 window.navigatorDriveLog=()=>({version:1,note:'metres east/north of the first logged fix; t = receiver ms, arrival = delivery ms',entries:driveLog.entries.slice()});
 $('drive-log').onclick=()=>{const blob=new Blob([JSON.stringify(window.navigatorDriveLog(),null,1)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`navigator-sensor-log-${new Date().toISOString().slice(0,19).replace(/:/g,'')}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
-window.navigatorDiagnostics=()=>({player:{...player},viewMode:followCompass?'compass':'free',metrics:{...metrics},ready,busy,offlineReady,roadCache:{...roadCacheState,hold:roadHold,gpsPlanned:roadGpsPlanned},wayfinding:{...(worldLayer?.wayfindingState()||{}),junctions:way.junctions.length,signs:way.signKey,pins:way.screen.map(s=>({name:s.p.name,kind:s.p.kind,x:s.x,y:s.y})),visited:way.visited.size,streets:way.streets.size,trail:way.trail.length,next:$('street-next').hidden?null:$('street-next').textContent},layout:{overlaps:overlays.overlaps,fixedOverlaps:overlays.fixedOverlaps||0,placements:overlays.placements,street:overlays.street,obstacles:overlays.obstacles.length},indoor:{verdict:indoor.verdict,located:indoor.located,misses:indoor.misses,visible:!$('indoor-pill').hidden},progress:{task:progress.task,label:progress.label,bytes:progress.bytes,total:progress.total,fraction:progressFraction(progress),detail:progress.detail,visible:!$('progress').hidden,text:$('progress-meta').textContent},street:street?{...street}:null,limits:LIMITS,labels:{anchors:labels.anchors.length,blockers:labels.blockers.length,tiers:labels.anchors.reduce((t,a)=>{const k=a.special||a.tier||'name';t[k]=(t[k]||0)+1;return t;},{}),half:+(viewHalf()*180/Math.PI).toFixed(1),visible:(labels.visible||[]).map(v=>v.name),shown:[...labels.slots.values()].filter(s=>s.el.classList.contains('on')).map(s=>s.v.name),pills:[...labels.slots.values()].map(s=>({name:s.v.name,sub:s.v.sub||'',tier:s.v.special||s.v.tier,state:s.state||'waiting',d:Math.round(s.v.d)})),notShown:(labels.trace||[]).reduce((t,r)=>{t[r.reason]=(t[r.reason]||0)+1;return t;},{}),addresses:labels.addresses||null,measured:labels.measured||null},pick:{offer:pick.target?{name:pick.target.name,highway:pick.target.highway,distance:Math.round(pick.target.distance),shown:!$('street-go').hidden,text:$('street-go').textContent}:null,gliding:!!glide,blades:pick.blades.map(b=>({name:b.name,x:Math.round(b.x),y:Math.round(b.y)}))},follow:{off:follow.off,asking:$('offroad-dialog').open,intent:follow.intent?{side:follow.intent.side>0?'right':'left',seconds:Math.round(follow.intent.seconds*10)/10}:null,on:follow.pos?{name:follow.pos.road.name||'',highway:follow.pos.road.highway||'',segment:follow.pos.i,of:follow.pos.road.points.length-1,dir:follow.pos.dir}:null,at:(a=>a?{on:a.on,d:Math.round(a.d*10)/10,half:a.half,name:a.road.name||''}:null)(roadAt(roads,player.x,player.y,player.heading))},arrival:arrival?{phase:arrival.phase,height:Math.round(arrival.height),bearing:Math.round(arrival.bearing),plan:arrival.plan&&{approach:Math.round(arrival.plan.approach),reach:arrival.plan.reach,clear:arrival.plan.clear},blockers:labels.solids.length}:null,mini:{font:mini.font,big:mini.big,pixels:mini.pixels,labels:mini.labels.map(l=>l.text),href:$('mini-link').getAttribute('href')},area:{...area},explore:{active:explore.active,name:explore.name,point:explore.point,pending:!!explore.pending},gps:{track:track.state(),target:gps.target?[...gps.target]:null,rawHeading:gps.rawHeading,speed:gps.speed,course:gps.course,blend:gps.blend,failures:gps.failures,retryMs:gps.retryMs,retryInMs:gps.retryAt===-Infinity?null:Math.max(0,gps.retryAt-performance.now()),prefetch:gps.prefetch,prefetching:gps.prefetching,prefetches:gps.prefetches},sun:sunCheck.snapshot(),sensors:JSON.parse(JSON.stringify(positioning.state))});
+window.navigatorDiagnostics=()=>({player:{...player},viewMode:followCompass?'compass':'free',metrics:{...metrics},ready,busy,offlineReady,roadCache:{...roadCacheState,hold:roadHold,gpsPlanned:roadGpsPlanned},wayfinding:{...(worldLayer?.wayfindingState()||{}),junctions:way.junctions.length,signs:way.signKey,pins:way.screen.map(s=>({name:s.p.name,kind:s.p.kind,x:s.x,y:s.y})),visited:way.visited.size,streets:way.streets.size,trail:way.trail.length,next:$('street-next').hidden?null:$('street-next').textContent},layout:{overlaps:overlays.overlaps,fixedOverlaps:overlays.fixedOverlaps||0,placements:overlays.placements,street:overlays.street,obstacles:overlays.obstacles.length},indoor:{verdict:indoor.verdict,located:indoor.located,misses:indoor.misses,visible:!$('indoor-pill').hidden},progress:{task:progress.task,label:progress.label,bytes:progress.bytes,total:progress.total,fraction:progressFraction(progress),detail:progress.detail,visible:!$('progress').hidden,text:$('progress-meta').textContent},street:street?{...street}:null,limits:LIMITS,labels:{anchors:labels.anchors.length,blockers:labels.blockers.length,tiers:labels.anchors.reduce((t,a)=>{const k=a.special||a.tier||'name';t[k]=(t[k]||0)+1;return t;},{}),half:+(viewHalf()*180/Math.PI).toFixed(1),visible:(labels.visible||[]).map(v=>v.name),shown:[...labels.slots.values()].filter(s=>s.el.classList.contains('on')).map(s=>s.v.name),pills:[...labels.slots.values()].map(s=>({name:s.v.name,sub:s.v.sub||'',tier:s.v.special||s.v.tier,state:s.state||'waiting',d:Math.round(s.v.d)})),notShown:(labels.trace||[]).reduce((t,r)=>{t[r.reason]=(t[r.reason]||0)+1;return t;},{}),addresses:labels.addresses||null,measured:labels.measured||null},pick:{offer:pick.target?{name:pick.target.name,highway:pick.target.highway,distance:Math.round(pick.target.distance),shown:!$('street-go').hidden,text:$('street-go').textContent}:null,gliding:!!glide,blades:pick.blades.map(b=>({name:b.name,x:Math.round(b.x),y:Math.round(b.y)}))},drone:drone?{rising:!!drone.rise,dodging:!!drone.dodging,x:Math.round(drone.x),y:Math.round(drone.y),heading:Math.round(drone.heading),height:Math.round(drone.height),streets:[...document.querySelectorAll('.drone-street.on')].map(e=>e.textContent),landmarks:[...document.querySelectorAll('.drone-mark.on b')].map(e=>e.textContent),you:!$('drone-you').hidden}:null,follow:{off:follow.off,asking:$('offroad-dialog').open,intent:follow.intent?{side:follow.intent.side>0?'right':'left',seconds:Math.round(follow.intent.seconds*10)/10}:null,on:follow.pos?{name:follow.pos.road.name||'',highway:follow.pos.road.highway||'',segment:follow.pos.i,of:follow.pos.road.points.length-1,dir:follow.pos.dir}:null,at:(a=>a?{on:a.on,d:Math.round(a.d*10)/10,half:a.half,name:a.road.name||''}:null)(roadAt(roads,player.x,player.y,player.heading))},arrival:arrival?{phase:arrival.phase,height:Math.round(arrival.height),bearing:Math.round(arrival.bearing),plan:arrival.plan&&{approach:Math.round(arrival.plan.approach),reach:arrival.plan.reach,clear:arrival.plan.clear},blockers:labels.solids.length}:null,mini:{font:mini.font,big:mini.big,pixels:mini.pixels,labels:mini.labels.map(l=>l.text),href:$('mini-link').getAttribute('href')},area:{...area},explore:{active:explore.active,name:explore.name,point:explore.point,pending:!!explore.pending},gps:{track:track.state(),target:gps.target?[...gps.target]:null,rawHeading:gps.rawHeading,speed:gps.speed,course:gps.course,blend:gps.blend,failures:gps.failures,retryMs:gps.retryMs,retryInMs:gps.retryAt===-Infinity?null:Math.max(0,gps.retryAt-performance.now()),prefetch:gps.prefetch,prefetching:gps.prefetching,prefetches:gps.prefetches},sun:sunCheck.snapshot(),sensors:JSON.parse(JSON.stringify(positioning.state))});

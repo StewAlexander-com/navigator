@@ -1,0 +1,115 @@
+// The audit's hands and eyes (see scenarios.js). It drives the page the way a person does: key presses, button
+// presses, and reading what is on screen, plus navigatorDiagnostics() for what cannot be read off the DOM and
+// navigatorProbe.picture() for whether the 3D view is a picture at all. Each place is its own page load, so one
+// place's state cannot leak into the next; progress is kept in sessionStorage across the loads.
+import {placesFor, summarise, VIEWS} from './scenarios.js';
+const KEY = 'navigator-audit', $ = id => document.getElementById(id), D = () => window.navigatorDiagnostics();
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const until = async (f, ms, every = 150) => {const t0 = performance.now(); for (;;) {let v; try {v = f();} catch {v = false;} if (v) return v; if (performance.now() - t0 > ms) return null; await wait(every);}};
+const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, {code, key: code, bubbles: true}));
+const hold = async (code, ms) => {key('keydown', code); await wait(ms); key('keyup', code);};
+const turnBy = (a, b) => ((b - a + 540) % 360) - 180, norm = h => ((h % 360) + 360) % 360;
+const text = id => ($(id)?.textContent || '').trim();
+const errors = [];
+addEventListener('error', e => errors.push(String(e.message || e.error || 'error').slice(0, 140)));
+addEventListener('unhandledrejection', e => errors.push(('promise: ' + (e.reason?.message || e.reason)).slice(0, 140)));
+// A dialog the app opens mid-probe ("Go off road?", "You have reached the edge") is answered the cautious way.
+const settle = () => {let asked = false; if ($('offroad-dialog')?.open) {$('offroad-no').click(); asked = true;} if ($('edge-dialog')?.open) $('edge-stay').click(); return asked;};
+async function turnTo(target, ms = 6000) {const dir = turnBy(D().player.heading, target) >= 0 ? 'ArrowRight' : 'ArrowLeft'; key('keydown', dir); await until(() => Math.abs(turnBy(D().player.heading, target)) < 8, ms, 16); key('keyup', dir); await wait(250);}
+// The probes, in the order a visit goes. Each adds measurements to `m`; one that throws is noted and the visit goes on.
+const PROBES = [
+  ['Arriving', async (m, first) => {
+    const ready = await until(() => D().ready && (D().arrival || D().follow?.at), 60000); m.readyMs = ready ? performance.now() : undefined; if (!ready) throw new Error('never ready');
+    const survey = await until(() => D().arrival?.phase === 'survey', first ? 25000 : 25000); m.flyIn = !!survey;
+    if (survey) {await wait(1500); m.cardName = text('arrival-name'); m.cardFacts = text('arrival-facts'); m.pictureSurvey = await window.navigatorProbe?.picture(); key('keydown', 'KeyQ'); key('keyup', 'KeyQ'); await wait(120); m.descentClear = !!D().arrival?.plan?.clear; await until(() => !D().arrival, 9000);}
+    await wait(600);
+  }],
+  ['Reading the scene', async m => {
+    const d = D(); m.onRoad = !!d.follow?.at?.on; m.street = d.follow?.at?.name || ''; m.areaName = text('area-name'); m.eyebrow = text('area-eyebrow');
+    const shown = (d.labels?.pills || []).filter(p => p.state === 'shown'); m.pills = shown.length; m.pillsNamed = shown.filter(p => p.tier === 'name').length;
+    m.miniLabels = d.mini?.labels?.length ?? (Array.isArray(d.mini) ? d.mini.length : undefined); m.signBlades = d.pick?.blades?.length || 0;
+    m.pictureStreet = await window.navigatorProbe?.picture(); m.start = {x: d.player.x, y: d.player.y, heading: d.player.heading};
+  }],
+  ['Walking', async m => {
+    const a = D().player, t0 = performance.now(), fps = []; key('keydown', 'ArrowUp');
+    for (let i = 0; i < 12; i++) {await wait(500); const d = D(); if (d.metrics.fps) fps.push(d.metrics.fps); m.signBlades = Math.max(m.signBlades || 0, d.pick?.blades?.length || 0); if (d.follow.asking) break;}
+    key('keyup', 'ArrowUp'); m.walkAsked = settle(); const d = D(); m.walkSeconds = (performance.now() - t0) / 1000; m.walkMetres = Math.hypot(d.player.x - a.x, d.player.y - a.y);
+    m.walkOnRoad = !!d.follow.at?.on; m.walkRoadKind = d.follow.on?.highway || ''; m.fps = fps.length ? fps.sort((x, y) => x - y)[Math.floor(fps.length / 2)] : undefined; m.omitted = d.metrics.omitted || 0; m.simplified = d.metrics.simplified || 0; await wait(300);
+  }],
+  ['Turning while standing', async m => {
+    const h0 = D().player.heading; await turnTo(norm(h0 + 90)); const h1 = D().player.heading; if (Math.abs(turnBy(h0, h1)) < 45) {m.turnKept = false; m.turnNote = 'the view did not turn'; return;}
+    key('keydown', 'ArrowUp'); await until(() => D().follow.asking, 2000, 100); key('keyup', 'ArrowUp'); const asked = settle(); const h2 = D().player.heading;
+    const toNew = Math.abs(turnBy(h2, h1)), toOld = Math.abs(turnBy(h2, h0));
+    m.turnKept = asked || toNew <= toOld; m.turnNote = asked ? 'asked before leaving the road' : toNew <= toOld ? `kept the turn (${Math.round(toNew)}° from it)` : `swung back toward the old road (${Math.round(toOld)}° from it)`; await wait(300);
+  }],
+  ['Looking for other streets', async m => {
+    const seen = new Map(); let best = null;
+    for (let i = 0; i < 12; i++) {await hold('ArrowRight', 420); await wait(380); const o = D().pick?.offer; m.signBlades = Math.max(m.signBlades || 0, D().pick?.blades?.length || 0); if (o?.shown && !seen.has(o.text)) {seen.set(o.text, o); if (!best || (o.name && !best.name)) best = {...o, heading: D().player.heading};}}
+    m.offers = seen.size; m.offersNamed = [...seen.values()].filter(o => o.name).length; m.offerTexts = [...seen.keys()].slice(0, 6);
+    if (!best) return;
+    await turnTo(best.heading); const o = await until(() => D().pick?.offer?.shown && D().pick.offer, 2500); if (!o) {m.pickWorked = false; m.pickNote = 'the offer did not come back'; return;}
+    const before = D().player; $('street-go').click(); await until(() => D().pick.gliding, 1500, 50); await until(() => !D().pick.gliding, 5000); await wait(300); const d = D();
+    const moved = Math.hypot(d.player.x - before.x, d.player.y - before.y), on = d.follow.at?.name || '';
+    m.pickWorked = moved > 1 && (!o.name || on === o.name); m.pickNote = `${o.text}: moved ${Math.round(moved)} m, now on ${on || 'an unnamed way'}`;
+  }],
+  ['Opening a building card', async m => {
+    const button = await until(() => document.querySelector('.building-pill.on button'), 2500); if (!button) {m.cardOpened = D().labels?.pills?.length ? false : undefined; return;}
+    button.click(); const open = await until(() => $('building-dialog').open, 2500); m.cardOpened = !!open; if (!open) return;
+    await wait(2500); m.cardTitle = text('building-title'); m.cardRows = $('building-info').children.length; m.cardLink = !!$('building-osm')?.href; m.cardCheck = text('building-status').slice(0, 120); $('building-close').click(); await wait(300);
+  }],
+  ['Opening the passport', async m => {$('passport-open').click(); const open = await until(() => $('passport-dialog').open, 2000); m.passportOpened = !!open; if (open) {m.passportStamps = $('passport-list').children.length; $('passport-close').click();} if ($('guide')?.open) $('close-guide')?.click(); await wait(300);}],
+  ['Searching', async (m, first) => {
+    if (!first) return; $('place-open').click(); if (!await until(() => $('place-dialog').open, 2000)) return;
+    const input = $('place-input'), t0 = performance.now(); input.value = 'Eiffel Tower'; input.dispatchEvent(new Event('input', {bubbles: true})); $('place-form').requestSubmit ? $('place-form').requestSubmit() : $('place-form').dispatchEvent(new Event('submit', {cancelable: true, bubbles: true}));
+    const got = await until(() => $('place-choices').children.length > 0 && $('place-choices').children.length, 12000); m.searchResults = got || 0; m.searchMs = performance.now() - t0; m.searchFirst = ($('place-choices').children[0]?.textContent || '').slice(0, 80); $('place-cancel').click(); await wait(300);
+  }],
+  ['Flying the drone', async m => {
+    const you = D().player, t0 = performance.now(); $('drone').click(); const up = await until(() => D().drone && !D().drone.rising, 8000, 100); if (!up) {m.droneUpMs = Infinity; return;} m.droneUpMs = performance.now() - t0;
+    await wait(1200); const a = D().drone, t1 = performance.now(); await hold('ArrowUp', 9000); const b = D().drone; m.droneSpeed = Math.hypot(b.x - a.x, b.y - a.y) / ((performance.now() - t1) / 1000); m.droneHeight = b.height;
+    await wait(1500); const d = D().drone; m.droneStreets = d.streets.length; m.droneLandmarks = d.landmarks.length; m.droneYou = !!d.you; m.droneTags = [...d.streets, ...d.landmarks].slice(0, 8); m.pictureDrone = await window.navigatorProbe?.picture();
+    const t2 = performance.now(); $('drone').click(); await until(() => !D().drone && !D().arrival, 12000, 100); m.droneBackMs = performance.now() - t2; const p = D().player; m.droneMovedYou = Math.hypot(p.x - you.x, p.y - you.y); await wait(400);
+  }],
+  ['Checking the controls', async m => {
+    const seen = [...document.querySelectorAll('button')].filter(b => {const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility !== 'hidden' && !b.closest('#audit-panel') && !b.closest('dialog:not([open])');});
+    const name = b => (b.getAttribute('aria-label') || b.textContent || b.title || '').trim();
+    m.buttons = seen.length; m.unnamedButtons = seen.filter(b => !name(b)).length; const small = seen.filter(b => {const r = b.getBoundingClientRect(); return Math.min(r.width, r.height) < 36;});
+    m.smallButtons = small.length; m.smallButtonNames = small.map(b => name(b).slice(0, 24) || b.id || '(unnamed)').slice(0, 6).join(', '); m.errors = errors.slice(0, 8); m.version = (document.documentElement.innerHTML.match(/0\.1\.\d+/) || [])[0];
+  }]
+];
+function banner(html) {let b = $('audit-banner'); if (!b) {b = document.createElement('div'); b.id = 'audit-banner'; b.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:50;padding:8px 14px;border-radius:10px;background:#101d24f0;color:#eaffff;font:600 13px Inter,system-ui,sans-serif;border:1px solid #9ffff8;pointer-events:none;max-width:90vw;text-align:center'; document.body.append(b);} b.innerHTML = html;}
+async function visit(place, first, n, of) {
+  const m = {}, notes = [];
+  for (const [label, probe] of PROBES) {banner(`Audit · ${n} of ${of} · ${place.name}<br><span style="font-weight:400">${label}…</span>`); try {await Promise.race([probe(m, first), wait(45000).then(() => {throw new Error('took over 45 s');})]);} catch (e) {notes.push(`${label}: ${e.message}`); settle(); for (const c of ['ArrowUp', 'ArrowRight', 'ArrowLeft']) key('keyup', c);}}
+  if (m.readyMs !== undefined && m.readyMs !== null) m.readyMs = Math.round(m.readyMs);
+  return {id: place.id, name: place.name, why: place.why, notes, m};
+}
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+function report(state) {
+  const sum = summarise(state.places), full = {mode: state.mode, started: state.started, finished: Date.now(), version: state.places.at(-1)?.m.version, score: sum.score, failures: sum.failures, ideas: sum.ideas, candidates: sum.candidates, places: state.places.map((p, i) => ({...p, results: sum.places[i].results, score: sum.places[i].score}))};
+  window.navigatorAudit = full; $('audit-banner')?.remove();
+  const bar = (label, t) => `<div style="margin:6px 0"><div style="display:flex;justify-content:space-between"><span>${label}</span><b>${t.score ?? '–'}${t.score == null ? '' : ' / 100'}</b></div><div style="height:8px;border-radius:4px;background:#ffffff22"><div style="height:8px;border-radius:4px;width:${t.score || 0}%;background:${t.score >= 85 ? '#7fe3b0' : t.score >= 65 ? '#f0cf7a' : '#f08a7a'}"></div></div><small style="opacity:.75">${t.ran} checks ran, ${t.failed} failed, ${t.skipped} not measured</small></div>`;
+  const panel = document.createElement('div'); panel.id = 'audit-panel'; panel.style.cssText = 'position:fixed;inset:0;z-index:60;overflow:auto;background:#0c171dfa;color:#edf4f5;font:14px/1.45 Inter,system-ui,sans-serif;padding:24px';
+  panel.innerHTML = `<div style="max-width:880px;margin:0 auto"><h1 style="font-size:22px;margin:0 0 4px">Navigator audit · v${esc(full.version)}</h1><p style="margin:0 0 14px;opacity:.8">${state.places.length} places, ${Math.round((full.finished - full.started) / 1000)} s. Overall <b>${sum.score.all.score ?? '–'} / 100</b>.</p>
+  ${Object.entries(VIEWS).map(([k, label]) => bar(label, sum.score[k])).join('')}
+  <h2 style="font-size:17px;margin:22px 0 6px">What failed</h2>${sum.failures.length ? `<table style="width:100%;border-collapse:collapse">${sum.failures.map(f => `<tr style="border-top:1px solid #ffffff22"><td style="padding:5px 8px 5px 0;white-space:nowrap;opacity:.8">${esc(VIEWS[f.view])}</td><td style="padding:5px 8px">${esc(f.asks)}<br><small style="opacity:.75">${esc(f.place)}: ${esc(f.value)}${f.note ? ' · ' + esc(f.note) : ''}</small></td></tr>`).join('')}</table>` : '<p>Nothing.</p>'}
+  <h2 style="font-size:17px;margin:22px 0 6px">Enhancements the measurements point to</h2>${sum.ideas.length ? sum.ideas.map(i => `<p style="margin:8px 0"><b>${esc(i.title)}</b> <small style="opacity:.7">${esc(VIEWS[i.view])}</small><br>${esc(i.does)}<br><small style="opacity:.75">Seen at: ${esc(i.evidence)}</small></p>`).join('') : '<p>None.</p>'}
+  <h2 style="font-size:17px;margin:22px 0 6px">Worth weighing, not measurable yet</h2>${sum.candidates.map(c => `<p style="margin:8px 0"><b>${esc(c.title)}</b> <small style="opacity:.7">${esc(VIEWS[c.view])}</small><br>${esc(c.does)}<br><small style="opacity:.75">How the audit would check it: ${esc(c.check)}</small></p>`).join('')}
+  <h2 style="font-size:17px;margin:22px 0 6px">By place</h2>${full.places.map(p => `<details style="margin:6px 0"><summary><b>${esc(p.name)}</b> · ${p.score.all.score ?? '–'} / 100 <small style="opacity:.7">${esc(p.why)}</small></summary>${p.notes.length ? `<p style="color:#f0cf7a">Probes that could not finish: ${esc(p.notes.join('; '))}</p>` : ''}<table style="width:100%;border-collapse:collapse;font-size:13px">${p.results.map(r => `<tr style="border-top:1px solid #ffffff18"><td style="padding:3px 8px 3px 0;color:${r.state === 'pass' ? '#7fe3b0' : r.state === 'fail' ? '#f08a7a' : '#9aa'}">${r.state}</td><td style="padding:3px 8px">${esc(r.asks)}</td><td style="padding:3px 0;opacity:.8">${esc(r.value)} ${esc(r.note)}</td></tr>`).join('')}</table></details>`).join('')}
+  <p style="margin:22px 0"><button id="audit-save" style="padding:8px 14px">Download results (JSON)</button> <button id="audit-close" style="padding:8px 14px">Close</button> <button id="audit-again" style="padding:8px 14px">Run again</button></p></div>`;
+  document.body.append(panel);
+  $('audit-save').onclick = () => {const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(full, null, 1)], {type: 'application/json'})); a.download = `navigator-audit-${full.version}.json`; a.click();};
+  $('audit-close').onclick = () => panel.remove(); $('audit-again').onclick = () => {sessionStorage.removeItem(KEY); location.assign(`${location.pathname}?audit=${state.mode}`);};
+}
+export async function startAudit(mode) {
+  mode = mode === 'quick' ? 'quick' : 'full'; const plan = placesFor(mode); let state = null;
+  try {state = JSON.parse(sessionStorage.getItem(KEY) || 'null');} catch {/* start afresh */}
+  const q = new URLSearchParams(location.search), at = q.get('at');
+  if (!state || state.mode !== mode || !at) state = {mode, started: Date.now(), places: []};
+  const go = i => location.assign(`${location.pathname}?audit=${mode}&at=${plan[i].at[0]}%2C${plan[i].at[1]}`);
+  if (state.places.length >= plan.length) {if (q.get('show') === null && at) {report(state); return;} state = {mode, started: Date.now(), places: []};}
+  const i = state.places.length, place = plan[i], here = at && at.split(',').map(Number);
+  sessionStorage.setItem(KEY, JSON.stringify(state));
+  if (!here || Math.abs(here[0] - place.at[0]) > 1e-4 || Math.abs(here[1] - place.at[1]) > 1e-4) {go(i); return;}
+  const result = await visit(place, i === 0, i + 1, plan.length); state.places.push(result); sessionStorage.setItem(KEY, JSON.stringify(state));
+  if (state.places.length < plan.length) go(state.places.length); else report(state);
+}

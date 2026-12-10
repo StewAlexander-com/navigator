@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {VIEWS, PLACES, CHECKS, IDEAS, CANDIDATES, placesFor, judge, score, ideasFor, summarise} from '../src/audit/scenarios.js';
+
+const picture = {mean: 120, spread: 40, distinct: 14};
+// A visit in which everything went right.
+const good = () => ({readyMs: 9000, flyIn: true, descentClear: true, cardFacts: 'CITY · CONTINENTAL · HOUSES: BRICK', pictureStreet: picture, onRoad: true, street: 'Main Street', areaName: 'Ottawa', eyebrow: 'CITY · CONTINENTAL', pills: 3, pillsNamed: 2, miniLabels: 2, signBlades: 2,
+  walkMetres: 14, walkSeconds: 6, walkAsked: false, walkOnRoad: true, walkRoadKind: 'residential', fps: 60, omitted: 0, turnKept: true, turnNote: 'kept the turn', offers: 2, offersNamed: 1, pickWorked: true, cardOpened: true, cardRows: 5, cardLink: true, passportOpened: true, passportStamps: 1,
+  searchResults: 3, searchMs: 900, droneUpMs: 2500, pictureDrone: picture, droneSpeed: 6.6, droneStreets: 4, droneLandmarks: 2, droneYou: true, droneMovedYou: 0, droneBackMs: 3000, unnamedButtons: 0, smallButtons: 0, errors: []});
+
+test('the audit covers all four views, every check belongs to one, and ids are unique', () => {
+  assert.deepEqual(Object.keys(VIEWS), ['play', 'experience', 'navigation', 'education']);
+  for (const v of Object.keys(VIEWS)) assert.ok(CHECKS.filter(c => c.view === v).length >= 5, `${v} has at least five checks`);
+  assert.equal(new Set(CHECKS.map(c => c.id)).size, CHECKS.length); assert.ok(CHECKS.every(c => c.view in VIEWS && c.weight >= 1 && c.weight <= 3 && c.asks && c.needs.length));
+  assert.ok(PLACES.length >= 6 && placesFor('quick').length === 2 && placesFor('full').length === PLACES.length); assert.equal(new Set(PLACES.map(p => p.id)).size, PLACES.length);
+  assert.ok(IDEAS.every(i => i.view in VIEWS && i.title && i.does) && CANDIDATES.every(c => c.view in VIEWS && c.check));
+});
+test('a visit where everything went right scores 100 in every view; one failure costs its weight', () => {
+  const all = judge(good()); assert.ok(all.every(r => r.state === 'pass'), all.filter(r => r.state !== 'pass').map(r => r.id + ':' + r.state).join(', '));
+  const s = score(all); for (const v of [...Object.keys(VIEWS), 'all']) assert.equal(s[v].score, 100, v);
+  const bad = judge({...good(), turnKept: false, turnNote: 'swung back'}), sb = score(bad); assert.equal(bad.find(r => r.id === 'turn-kept').state, 'fail'); assert.ok(sb.play.score < 100 && sb.navigation.score === 100); assert.equal(sb.play.failed, 1);
+});
+test('what was not measured is skipped, never failed', () => {
+  const none = judge({}); assert.ok(none.every(r => r.state === 'skipped')); assert.equal(score(none).all.score, null);
+  const noDrone = judge({...good(), droneUpMs: undefined, pictureDrone: undefined, droneSpeed: undefined, droneStreets: undefined, droneLandmarks: undefined, droneYou: undefined, droneMovedYou: undefined, droneBackMs: undefined});
+  assert.ok(noDrone.filter(r => r.id.startsWith('drone')).every(r => r.state === 'skipped')); assert.equal(score(noDrone).all.score, 100);
+});
+test('the faults already met in use would each have been caught', () => {
+  const caught = (m, id) => assert.equal(judge({...good(), ...m}).find(r => r.id === id).state, 'fail', id);
+  caught({pictureDrone: {mean: 220, spread: 3, distinct: 2}}, 'drone-picture');        // v0.1.84: washed out away from you
+  caught({turnKept: false}, 'turn-kept');                                               // v0.1.79: swung back after a standing turn
+  caught({street: ''}, 'street-named');                                                 // "Street name unavailable"
+  caught({flyIn: false}, 'fly-in');                                                     // v0.1.74: no fly-in at all
+  caught({walkMetres: 0}, 'walk-moves');                                                // v0.1.69: stuck on Lombard Street
+  caught({droneMovedYou: 12}, 'drone-still'); caught({errors: ['x is not defined']}, 'no-errors');
+});
+test('enhancements are proposed only where the measurements point to them, with the places named', () => {
+  const places = [{id: 'a', name: 'Ottawa', m: {...good(), street: '', droneLandmarks: 0}}, {id: 'b', name: 'Paris', m: good()}, {id: 'c', name: 'New York', m: {...good(), walkRoadKind: 'footway', fps: 38}}];
+  const ideas = ideasFor(places), by = id => ideas.find(i => i.id === id);
+  assert.equal(by('name-the-unnamed').evidence, 'Ottawa'); assert.equal(by('drone-more-tags').evidence, 'Ottawa'); assert.equal(by('prefer-streets').evidence, 'New York'); assert.equal(by('steadier-frames').evidence, 'New York');
+  assert.equal(by('richer-cards'), undefined); assert.equal(ideasFor([{id: 'b', name: 'Paris', m: good()}]).length, 0, 'nothing to propose where nothing points to it');
+  const sum = summarise(places); assert.equal(sum.places.length, 3); assert.ok(sum.failures.every(f => f.place)); assert.equal(sum.failures[0].weight, Math.max(...sum.failures.map(f => f.weight)), 'worst first'); assert.ok(sum.candidates.length >= 6);
+});

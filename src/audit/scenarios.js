@@ -34,7 +34,7 @@ export const CHECKS = Object.freeze([
   {id: 'picture-street', view: 'experience', weight: 3, asks: 'The street view is a picture, not a blank or washed-out screen', needs: ['pictureStreet'], test: m => ok(m.pictureStreet.spread >= 12 && m.pictureStreet.distinct >= 5, `contrast ${n(m.pictureStreet.spread)}, ${m.pictureStreet.distinct} tones`)},
   // ---- where am I
   {id: 'lands-on-road', view: 'navigation', weight: 3, asks: 'You land on a road', needs: ['onRoad'], test: m => ok(m.onRoad, m.onRoad ? 'on a road' : 'off road')},
-  {id: 'street-named', view: 'navigation', weight: 2, asks: 'The screen says what street you are on: its name, or what it is and the named street it lies off', needs: ['street'], test: m => ok(!!m.street || / off \S/.test(m.streetShown || ''), m.street || m.streetShown || 'nothing')},
+  {id: 'street-named', view: 'navigation', weight: 2, asks: 'The screen says what street you are on: its name, or what it is and the named street it lies off', needs: ['street'], test: m => ok(!!m.street || (!!m.streetShown && !/^(Unnamed|Street n|Path n)/.test(m.streetShown)), m.street || m.streetShown || 'nothing')},
   {id: 'place-named', view: 'education', weight: 2, asks: 'The header names the place and its setting', needs: ['areaName'], test: m => ok(!!m.areaName && !/°/.test(m.areaName) && !!m.eyebrow, `${m.areaName || '(none)'} · ${m.eyebrow || ''}`)},
   {id: 'labels-shown', view: 'navigation', weight: 2, asks: 'At least one building in view is labelled', needs: ['pills'], test: m => ok(m.pills >= 1, `${m.pills} shown, ${m.pillsNamed ?? 0} by name`)},
   {id: 'overview-names', view: 'navigation', weight: 1, asks: 'The overview circle names streets', needs: ['miniLabels'], test: m => ok(m.miniLabels >= 1, `${m.miniLabels} names`)},
@@ -60,6 +60,7 @@ export const CHECKS = Object.freeze([
   {id: 'drone-streets', view: 'navigation', weight: 2, asks: 'Drone view names at least two streets', needs: ['droneStreets'], test: m => ok(m.droneStreets >= 2, `${m.droneStreets} named`)},
   {id: 'drone-landmarks', view: 'education', weight: 1, asks: 'Drone view tags at least one landmark', needs: ['droneLandmarks'], test: m => ok(m.droneLandmarks >= 1, `${m.droneLandmarks} tagged`)},
   {id: 'drone-you', view: 'navigation', weight: 2, asks: 'Drone view shows where you are', needs: ['droneYou'], test: m => ok(m.droneYou, m.droneYou ? 'marked' : 'no marker')},
+  {id: 'drone-where', view: 'navigation', weight: 2, asks: 'Drone view says how far away you are and which way', needs: ['droneWhere'], test: m => ok(/\d/.test(m.droneWhere) && /(ahead|behind|left|right|middle)/.test(m.droneWhere), m.droneWhere || 'nothing')},
   {id: 'drone-still', view: 'navigation', weight: 3, asks: 'Flying the drone does not move you', needs: ['droneMovedYou'], test: m => ok(m.droneMovedYou < .5, n(m.droneMovedYou, 2) + ' m')},
   {id: 'drone-back', view: 'play', weight: 2, asks: 'Street view is back within 8 seconds', needs: ['droneBackMs'], test: m => ok(m.droneBackMs <= 8000, n(m.droneBackMs / 1000, 1) + ' s')},
   // ---- the surface
@@ -88,7 +89,7 @@ export function score(results) {
 const where = (places, f) => places.filter(p => {try {return f(p.m);} catch {return false;}}).map(p => p.name);
 const list = names => names.length ? names.join('; ') : '';
 export const IDEAS = Object.freeze([
-  {id: 'name-the-unnamed', view: 'navigation', title: 'Say what an unnamed street is', does: 'Where the street has no name, show what it is and what it joins ("Service road off Lisgar Street") in place of "Street name unavailable".', evidence: ps => list(where(ps, m => m.onRoad && !m.street && !/ off \S/.test(m.streetShown || '')))},
+  {id: 'name-the-unnamed', view: 'navigation', title: 'Say what an unnamed street is', does: 'Where the street has no name, show what it is and what it joins ("Service road off Lisgar Street") in place of "Street name unavailable".', evidence: ps => list(where(ps, m => m.onRoad && !m.street && (!m.streetShown || /^(Unnamed|Street n|Path n)/.test(m.streetShown))))},
   {id: 'prefer-streets', view: 'play', title: 'Prefer the street to its sidewalk', does: 'When following, choose a named carriageway over a footway beside it, so turns in cities mapped with separate sidewalks do not strand you on a nameless path.', evidence: ps => list(where(ps, m => m.walkRoadKind && /footway|path|pedestrian/.test(m.walkRoadKind)))},
   {id: 'drone-more-tags', view: 'education', title: 'Tag more than buildings from the air', does: 'In drone view, name parks, water, squares, stations and districts as well as landmark buildings; from above these are what orient you.', evidence: ps => list(where(ps, m => m.droneUpMs != null && (m.droneLandmarks || 0) === 0))},
   {id: 'drone-few-streets', view: 'navigation', title: 'Name smaller streets from the air', does: 'Where few streets are named in drone view, include minor and service roads, or lower the drone so their names fit.', evidence: ps => list(where(ps, m => m.droneUpMs != null && (m.droneStreets || 0) < 2))},

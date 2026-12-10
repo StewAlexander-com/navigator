@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.88 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.89 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.88: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.89: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -149,6 +149,15 @@ What it found that was true: the drone view named one street or none at four of 
 Not addressed: drone view names one street or none where few are in the picture (three places) and tags no landmark where none is within reach (four places); the overview circle showed no names at Paris and Rowena Village; no signpost at Rowena Village.
 
 The report now compares each run with the last full run on the same browser: the change in each score, which checks now pass and which newly fail.
+
+**The third run (v0.1.88, 367 s) scored 95:** playability 97, experience 100, navigation 93, education 91 (from 93, 88, 86, 71). Twelve checks failed, from 31. The header named the place at five of six; the place was on screen in 2 to 11 s at every stop (33 to 38 s at three stops the run before; some of that is the map servers having a better day); every button took a 36 px tap. What it still failed, and what v0.1.89 does:
+
+- **No names in the overview circle at the Arc de Triomphe.** A real bug: the circle laid names along the road cache's two-point pieces, and on a roundabout no piece is long enough. It now uses whole streets.
+- **Header still bare numbers at Rowena Village.** No named street to land on, and the lookup's answer was under a key the app did not read. More keys are read.
+- **"Street named" failed at Ottawa though the screen said "Lisgar Street".** The check's fault: it accepts a name on screen now.
+- Still failing, not addressed: a standing turn on the Paris roundabout swings back; Rowena Village has no named road for the pill, the signposts or the drone to show; no landmark within the drone's reach at four places.
+
+**Where you are, from the drone (v0.1.89).** Your spot is a pulsing diamond. When it is out of the picture the diamond waits at the edge on your side with an arrow and your distance. A line under the picture always reads, for example, "You are 240 m behind left", with an arrow, measured from the middle of the view. The audit checks that line.
 
 Limits. It judges what can be measured: it cannot tell whether a label is true, a landmark looks right, or the walk feels good; those still need eyes. It needs the network and the tab in front (browsers slow timers in background tabs). The places are fixed points, so a score is comparable between versions, not a grade of the whole world. Timings include the map servers' own speed.
 

@@ -54,6 +54,9 @@ test('v0.1.93: a label whose own column is full moves half its width aside rathe
  // A panel fills the label's column from top to bottom of its allowed stretch; the column to its right is clear.
  const taken=[{x:0,y:200,w:95,h:300}];
  const fit=fitPill({x:110,y:350,top:300,base:400,...pill},taken,view);assert.equal(fit.on,true);assert.ok(fit.rect.x>=95,`moved clear of the panel (${fit.rect.x})`);assert.ok(Math.abs(fit.x-110)<=pill.w*.6,'still by its building');
+ assert.equal(fit.shift,.5);
+ // It keeps the side it stood on last time while that side has room, rather than hop back and forth.
+ const open=[{x:0,y:0,w:10,h:10}],plain=fitPill({x:195,y:350,top:300,base:400,...pill},open,view),kept=fitPill({x:195,y:350,top:300,base:400,...pill},open,view,{prefer:.5});assert.equal(plain.shift,0);assert.equal(kept.shift,.5);assert.equal(kept.x,195+80);
  // With both sides full too, it is still "no room"; and a label with room in its own column does not move sideways.
  assert.equal(fitPill({x:110,y:350,top:300,base:400,...pill},[{x:0,y:200,w:390,h:300}],view).state,'no room on screen');assert.equal(fitPill({x:300,y:350,...pill},taken,view).x,300);
 });

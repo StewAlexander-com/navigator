@@ -125,14 +125,19 @@ function syncBuildingPills(force=false){
 // between the roofline and a metre above the ground, at the free spot nearest the label point, clear of the HUD,
 // the street pill and better labels; one that would have to leave its wall is hidden. `slot.state` records why.
 function placeBuildingPills(project){
- const pins=[],taken=[...overlays.obstacles,...(overlays.street?[overlays.street.rect]:[])],view={width:innerWidth,height:innerHeight};
+ // Signpost blades are in the way too (v0.1.94): a label used to sit on top of the street names.
+ const pins=[],taken=[...overlays.obstacles,...(overlays.street?[overlays.street.rect]:[]),...pick.blades.map(b=>({x:b.x-Math.max(40,b.w),y:b.y-Math.max(10,b.h),w:2*Math.max(40,b.w),h:2*Math.max(10,b.h)}))],view={width:innerWidth,height:innerHeight};
  const order=[...labels.slots.values()].sort((a,b)=>!!(b.v.special&&!b.v.fallback)-!!(a.v.special&&!a.v.fallback)||(a.v.score??a.v.d)-(b.v.score??b.v.d));
  for(const slot of order){const {el,v}=slot;let on=slot.shown;slot.state=on?'shown':'waiting';
   const a=on?project(v.x,v.y,v.z):null;
   if(on){const strict=v.special&&!v.fallback,k=strict?1:Math.max(.7,Math.min(1,1.06-v.d/190)),w=(el.offsetWidth||140)*k,h=(el.offsetHeight||34)*k;
    // The wall's stretch on screen at this point: from 1.2 m below the roofline down to 1 m above the ground.
-   const top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),base=project(v.x,v.y,Math.min(v.z,(player.z||0)+1)),fit=a.visible?fitPill({x:a.x,y:a.y,top:top.y,base:base.y,w,h,slack:strict?48:28},taken,view):{on:false,state:'off screen'};
-   if(fit.on){el.style.left=fit.x+'px';el.style.top=fit.y+'px';el.style.scale=k<1?k.toFixed(2):'';taken.push(fit.rect);}else{on=false;slot.state=fit.state;}}
+   let top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),base=project(v.x,v.y,Math.min(v.z,(player.z||0)+1)),fit=a.visible?fitPill({x:a.x,y:a.y,top:top.y,base:base.y,w,h,slack:strict?48:28},taken,view,{prefer:slot.shift||0}):{on:false,state:'off screen'};
+   // A label that has just lost its place stays away for a moment (PILL.rest), so one that fits on alternate frames
+   // does not blink.
+   const now=performance.now();if(fit.on&&!slot.wasOn&&now<(slot.rest||0))fit={on:false,state:'resting'};
+   if(fit.on){slot.shift=fit.shift||0;el.style.left=fit.x+'px';el.style.top=fit.y+'px';el.style.scale=k<1?k.toFixed(2):'';taken.push(fit.rect);}else{on=false;slot.state=fit.state;if(slot.wasOn)slot.rest=now+1200;}}
+  slot.wasOn=on;
   el.classList.toggle('on',on);if(on&&v.special&&!v.fallback)pins.push(v);}
  placePins(pins,project);
 }
@@ -620,6 +625,7 @@ function placeDrone(project){
  if(!drone)return;const box=$('drone-tags'),now=performance.now();
  if(now-droneTags.at>300){droneTags.at=now;droneTags.streets=streetSpots(baseRoads.length?baseRoads:roads,drone.x,drone.y);droneTags.marks=landmarkTags(labels.anchors,drone.x,drone.y);}
  const live=new Set(),boxes=[],items=[];
+ const padTop=Math.min(...[$('road-cache-status'),document.querySelector('.controls'),document.querySelector('.view-actions')].map(e=>{const r=e?.getBoundingClientRect();return r&&r.height?r.top:innerHeight;}));
  const el=(key,cls,html)=>{let e=droneTags.pool.get(key);if(!e){e=document.createElement('div');e.className=cls;e.innerHTML=html;box.append(e);droneTags.pool.set(key,e);}live.add(key);return e;};
  const mark=$('drone-you');let you=project(player.x,player.y,(player.z||0)+2);
  // Off the picture (straight after the climb you are below the camera): the marker waits at the edge, on your side.
@@ -633,20 +639,19 @@ function placeDrone(project){
  mark.hidden=!!drone.rise;mark.classList.toggle('edge',off);mark.lastChild.textContent=off?`You · ${formatDistance(far)}`:'You are here';mark.children[1].style.rotate=(turn-90).toFixed(0)+'deg';mark.style.left=you.x+'px';mark.style.top=you.y+'px';boxes.push({x:you.x,y:you.y-18,w:130,h:60});items.push(null);
  // Keep the line, the hint card and the edge diamond above the controls, wherever this screen puts them (v0.1.93:
  // on a phone they lay across the movement pad).
- const padTop=Math.min(...[$('road-cache-status'),document.querySelector('.controls'),document.querySelector('.view-actions')].map(e=>{const r=e?.getBoundingClientRect();return r&&r.height?r.top:innerHeight;}));
  const where=$('drone-where');where.hidden=!!drone.rise;where.style.bottom=Math.round(innerHeight-padTop+8)+'px';$('arrival-card').style.bottom=document.body.classList.contains('drone-hint')?Math.round(innerHeight-padTop+52)+'px':'';$('drone-where-text').textContent=far<12?'You are at the middle of this view':`You are ${formatDistance(far)} ${side}`;$('drone-where-arrow').style.rotate=(turn-90).toFixed(0)+'deg';$('drone-where-arrow').hidden=far<12;
  for(const m of droneTags.marks){const a=project(m.x,m.y,m.z);if(!a.visible)continue;const e=el('m:'+m.id,'drone-mark'+(m.major?' major':''),`<b></b><span></span>`);e.firstChild.textContent=m.name;e.lastChild.textContent=m.sub;
-  boxes.push({x:a.x,y:a.y,w:e.offsetWidth||150,h:e.offsetHeight||34});items.push({e,x:a.x,y:a.y,rot:0});}
+  const mw=e.offsetWidth||150,mx=Math.min(innerWidth-mw/2-6,Math.max(mw/2+6,a.x));boxes.push({x:mx,y:a.y,w:mw,h:e.offsetHeight||34});items.push({e,x:mx,y:a.y,rot:0});}
  // Of the places offered along each street, the ones in the picture and clear of the panels, three a street at most
  // and no two of one street within 240 px; 22 tags in all.
- const W0=innerWidth,H0=innerHeight,open=(x,y)=>x>20&&x<W0-20&&y>70&&y<H0-190&&!(y<290&&(x<Math.min(320,W0*.42)||Math.abs(x-W0/2)<95||x>W0-215)),used=new Map();let count=0;
+ const W0=innerWidth,H0=innerHeight,open=(x,y)=>x>20&&x<W0-20&&y>70&&y<Math.min(H0-190,padTop-44)&&!(y<290&&(x<Math.min(320,W0*.42)||Math.abs(x-W0/2)<95||x>W0-215)),used=new Map();let count=0;
  for(const t of droneTags.streets){if(count>=DRONE.streets)break;const a=project(t.x,t.y,.5),b=project(t.x+t.dx*12,t.y+t.dy*12,.5);if(!a.visible||!b.visible||!open(a.x,a.y))continue;
   const mine=used.get(t.name)||[];if(mine.length>=DRONE.perStreet||mine.some(p=>Math.hypot(p.x-a.x,p.y-a.y)<240))continue;mine.push(a);used.set(t.name,mine);count++;
   const e=el('s:'+t.name+':'+mine.length,'drone-street','');e.textContent=t.name;
   const rot=screenAngle(a,b),r=rot*Math.PI/180,w=e.offsetWidth||90,h=e.offsetHeight||18;boxes.push({x:a.x,y:a.y,w:Math.abs(Math.cos(r))*w+Math.abs(Math.sin(r))*h,h:Math.abs(Math.sin(r))*w+Math.abs(Math.cos(r))*h});items.push({e,x:a.x,y:a.y,rot});}
  const keep=new Set(separate(boxes));
  // Not under the panels: the place block (top left), compass (top centre), overview circle (top right), controls (bottom).
- const W=innerWidth,H=innerHeight,free=(x,y)=>x>20&&x<W-20&&y>70&&y<H-190&&!(y<290&&(x<Math.min(320,W*.42)||Math.abs(x-W/2)<95||x>W-215));
+ const W=innerWidth,H=innerHeight,free=(x,y)=>x>20&&x<W-20&&y>70&&y<Math.min(H-190,padTop-44)&&!(y<290&&(x<Math.min(320,W*.42)||Math.abs(x-W/2)<95||x>W-215));
  items.forEach((it,i)=>{if(!it)return;const on=keep.has(i)&&free(it.x,it.y);it.e.classList.toggle('on',on);if(on){it.e.style.left=it.x+'px';it.e.style.top=it.y+'px';it.e.style.rotate=it.rot?it.rot.toFixed(1)+'deg':'';}});
  for(const [key,e] of droneTags.pool)if(!live.has(key)){e.remove();droneTags.pool.delete(key);}
 }

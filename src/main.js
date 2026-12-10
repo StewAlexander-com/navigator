@@ -132,7 +132,7 @@ function placeBuildingPills(project){
   const a=on?project(v.x,v.y,v.z):null;
   if(on){const strict=v.special&&!v.fallback,k=strict?1:Math.max(.7,Math.min(1,1.06-v.d/190)),w=(el.offsetWidth||140)*k,h=(el.offsetHeight||34)*k;
    // The wall's stretch on screen at this point: from 1.2 m below the roofline down to 1 m above the ground.
-   let top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),base=project(v.x,v.y,Math.min(v.z,(player.z||0)+1)),fit=a.visible?fitPill({x:a.x,y:a.y,top:top.y,base:base.y,w,h,slack:strict?48:28},taken,view,{prefer:slot.shift||0}):{on:false,state:'off screen'};
+   let top=project(v.x,v.y,Math.max(v.z,(v.height||v.z)-LABELS.top)),base=project(v.x,v.y,Math.min(v.z,(player.z||0)+1)),fit=a.visible?fitPill({x:a.x,y:a.y,top:top.y,base:base.y,w,h,slack:(strict?48:28)+(innerWidth<=700?70:0)},taken,view,{prefer:slot.shift||0}):{on:false,state:'off screen'};
    // A label that has just lost its place stays away for a moment (PILL.rest), so one that fits on alternate frames
    // does not blink.
    const now=performance.now();if(fit.on&&!slot.wasOn&&now<(slot.rest||0))fit={on:false,state:'resting'};
@@ -697,6 +697,10 @@ for(const button of document.querySelectorAll('[data-key]')){button.addEventList
 // v0.1.91: pointer capture can be refused (the pointer has already gone, or the event did not come from a finger), and
 // it used to throw before the key was set, so the press did nothing. A press now counts whether or not capture is
 // given, and letting go is heard three ways, so a control can never be left held down.
+// v0.1.95: the bottom panel sat a fixed 36 px above the screen's foot, on the assumption that the footer is 36 px
+// tall. On a phone the footer wraps to two lines, and each time its text grew it rose over the position readout.
+// The panel now sits on whatever height the footer really has.
+{const foot=document.querySelector('footer'),set=()=>document.documentElement.style.setProperty('--footer',foot.offsetHeight+'px');set();try{new ResizeObserver(set).observe(foot);}catch{addEventListener('resize',set);}}
 const capture=(el,id)=>{try{el.setPointerCapture(id);}catch{/* the press still counts */}};
 for(const button of document.querySelectorAll('[data-key]')){const up=()=>{keys.delete(button.dataset.key);button.classList.remove('active');};
  button.addEventListener('pointerdown',e=>{e.preventDefault();capture(button,e.pointerId);keys.add(button.dataset.key);button.classList.add('active');start();});for(const type of ['lostpointercapture','pointerup','pointercancel'])button.addEventListener(type,up);}

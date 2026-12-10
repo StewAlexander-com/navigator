@@ -151,3 +151,6 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
  .building-pill button::after{inset:-14px}           /* a shrunken label's "i" took a 37 px tap */
  body.droning #arrival-card{padding:6px 12px;max-width:70vw}body.droning #arrival-name{font-size:15px}body.droning #arrival-facts{font-size:11px}
 }
+
+/* v0.1.95: the bottom panel rests on the footer's real height (set from main.js) */
+.bottom{bottom:var(--footer,36px)}

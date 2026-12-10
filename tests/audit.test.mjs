@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {VIEWS, PLACES, CHECKS, IDEAS, CANDIDATES, placesFor, judge, score, ideasFor, summarise, MOBILE_VIEWS, MOBILE_CHECKS, MOBILE_PLACES, MOBILE_KIT, PHONE} from '../src/audit/scenarios.js';
+import {VIEWS, PLACES, CHECKS, IDEAS, CANDIDATES, placesFor, judge, score, ideasFor, summarise, MOBILE_VIEWS, MOBILE_CHECKS, MOBILE_PLACES, MOBILE_KIT, PHONE, ORIENTATIONS, orientationOf} from '../src/audit/scenarios.js';
 
 const picture = {mean: 120, spread: 40, distinct: 14};
 // A visit in which everything went right.
@@ -48,7 +48,8 @@ const phone = () => ({viewport: [390, 844], overflowX: 0, offscreen: [], overlap
 test('the mobile audit has its own four views, and a perfect phone visit scores 100 in each', () => {
   assert.deepEqual(Object.keys(MOBILE_VIEWS), ['layout', 'touch', 'timing', 'stability']); assert.equal(new Set(MOBILE_CHECKS.map(c => c.id)).size, MOBILE_CHECKS.length);
   for (const v of Object.keys(MOBILE_VIEWS)) assert.ok(MOBILE_CHECKS.filter(c => c.view === v).length >= 6, `${v} has at least six checks`);
-  assert.equal(MOBILE_PLACES.length, 3); assert.ok(MOBILE_PLACES.every(p => p && p.at)); assert.equal(PHONE.width, 390);
+  assert.equal(MOBILE_PLACES.length, 6, 'three places, each both ways up'); assert.ok(MOBILE_PLACES.every(p => p && p.at && p.orientation)); assert.equal(PHONE.width, 390);
+  assert.deepEqual(ORIENTATIONS.landscape, [844, 390]); assert.equal(orientationOf(844, 390), 'landscape'); assert.equal(orientationOf(390, 844), 'portrait'); assert.equal(new Set(MOBILE_PLACES.map(p => p.id)).size, 6);
   const sum = summarise([{id: 'a', name: 'Mebane', m: phone()}], MOBILE_KIT); for (const v of [...Object.keys(MOBILE_VIEWS), 'all']) assert.equal(sum.score[v].score, 100, v); assert.equal(sum.ideas.length, 0); assert.ok(sum.candidates.length >= 4);
 });
 test('what spoils play on a phone is caught: a stuck control, a slow touch, flicker, blinking labels, popping, overlap', () => {
@@ -57,4 +58,12 @@ test('what spoils play on a phone is caught: a stuck control, a slow touch, flic
   caught({stillFlicker: 9}, 'still-picture'); caught({stillToggles: 3}, 'still-labels'); caught({stillJitter: 6}, 'still-hud'); caught({walkThrash: 9}, 'walk-labels'); caught({walkPop: 60}, 'walk-popping'); caught({layoutShift: .4}, 'layout-shift');
   caught({overflowX: 30}, 'no-sideways-scroll'); caught({spilling: ['Drone view']}, 'labels-fit'); caught({clearShare: .55}, 'screen-clear'); caught({controlCount: 19}, 'few-controls'); caught({coreMissing: ['search (not shown)']}, 'core-controls'); caught({creditShown: false}, 'credit-stays'); caught({streetShown: false}, 'street-stays'); caught({foldInfo: {present: true, hidden: true, opened: false, closed: true}}, 'folds-work'); caught({foldArea: {present: false}}, 'folds-work'); caught({blocksOverlap: ['VIRTUAL POSITION / © OpenStreetMap (22 px)']}, 'blocks-apart'); caught({droneCovered: ['Move forward under You are 176 m behind']}, 'controls-clear'); caught({labelsShown: 0, labelsNoRoom: 3}, 'labels-shown'); caught({offscreen: ['Expand']}, 'controls-on-screen'); caught({overlaps: ['Recenter / Expand']}, 'controls-apart'); caught({smallTaps: ['Change place (30)']}, 'tap-size'); caught({pictureShare: .3}, 'picture-share'); caught({viewport: [1280, 800]}, 'phone-size');
   const ideas = summarise([{id: 'a', name: 'New York', m: {...phone(), walkFps: 24, stillToggles: 2, smallTaps: ['Menu (36)']}}], MOBILE_KIT).ideas.map(i => i.id); assert.deepEqual(ideas, ['m-bigger-taps', 'm-steady-labels', 'm-lighter-scene']);
+});
+
+test('v0.1.97: a phone held sideways is judged too: its size, and that the thumbs\' controls sit in the corners with the middle clear', () => {
+  const side = {...phone(), viewport: [844, 390], orientation: 'landscape', padSide: .1, viewSide: .88, middleClear: .97}, run = m => judge(m, MOBILE_CHECKS), state = (m, id) => run(m).find(r => r.id === id).state;
+  assert.ok(run(side).every(r => r.state === 'pass'), run(side).filter(r => r.state !== 'pass').map(r => r.id).join(', '));
+  assert.equal(state({...side, padSide: .5}, 'thumbs-corners'), 'fail', 'the pad in the middle of the screen'); assert.equal(state({...side, middleClear: .5}, 'thumbs-corners'), 'fail', 'panels across the middle');
+  assert.equal(state({...side, viewport: [390, 844]}, 'phone-size'), 'fail', 'asked for landscape, ran upright'); assert.equal(state({...side, viewport: [1280, 720]}, 'phone-size'), 'fail');
+  assert.equal(state(phone(), 'thumbs-corners'), 'skipped', 'not asked of an upright phone');
 });

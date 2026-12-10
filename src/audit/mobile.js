@@ -26,8 +26,8 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
   const covered = () => {const out = [], panels = [...document.querySelectorAll(PANELS)].filter(visible); for (const b of [...document.querySelectorAll('button')].filter(visible)) {const p = b.getBoundingClientRect(); for (const q of panels) {if (q.contains(b) || b.contains(q)) continue; const r = q.getBoundingClientRect(), w = Math.min(p.right, r.right) - Math.max(p.left, r.left), h = Math.min(p.bottom, r.bottom) - Math.max(p.top, r.top); if (w > 0 && h > 0 && w * h > .25 * p.width * p.height) {out.push(`${label(b)} under ${label(q)}`); break;}}} return out;};
   let shift = 0; try {new PerformanceObserver(list => {for (const e of list.getEntries()) if (!e.hadRecentInput) shift += e.value;}).observe({type: 'layout-shift', buffered: true});} catch {shift = null;}
   return [
-    ['Arriving', async m => {
-      m.viewport = [innerWidth, innerHeight];
+    ['Arriving', async (m, first, place) => {
+      m.viewport = [innerWidth, innerHeight]; if (place?.orientation) m.orientation = place.orientation;
       const survey = await until(() => D().arrival?.phase === 'survey', 70000); m.readyMs = performance.now(); if (!survey) {if (!D().ready) throw new Error('never ready'); m.tapLanded = undefined; return;}
       await wait(1200); tap(); m.tapLanded = !!await until(() => !D().arrival, 12000); await wait(900);
     }],
@@ -55,7 +55,10 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
        const core = [['forward', forward()], ['back', pad('KeyS')], ['step left', pad('KeyA')], ['step right', pad('KeyD')], ['turn left', pad('ArrowLeft')], ['turn right', pad('ArrowRight')], ['drone view', $('drone')], ['recenter', $('reset')], ['menu', $('menu')], ['search', $('place-open')]];
        m.coreMissing = core.filter(([, e]) => !e || !visible(e) || hit(e) < PHONE.tap).map(([name, e]) => e && visible(e) ? `${name} (${Math.round(hit(e))} px)` : `${name} (not shown)`);
        m.creditShown = [...document.querySelectorAll('footer *, footer')].some(e => visible(e) && /OpenStreetMap/.test([...e.childNodes].filter(c => c.nodeType === 3).map(c => c.textContent).join('')));
-       m.streetShown = !!$('street-pill') && visible($('street-pill'));}
+       m.streetShown = !!$('street-pill') && visible($('street-pill'));
+       // Held sideways: where the two thumbs' controls are, and how clear the middle half of the screen is.
+       if (innerWidth > innerHeight) {const f0 = forward(), v = $('drone'); if (f0) m.padSide = mid(f0)[0] / innerWidth; if (v) m.viewSide = mid(v)[0] / innerWidth;
+        let free = 0, n = 0; for (let y = .2; y < .9; y += .07) for (let x = .27; x < .74; x += .05) {n++; const px = x * innerWidth, py = y * innerHeight; if (!blocks.some(r => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom)) free++;} m.middleClear = free / n;}}
       // The fixed blocks of the screen must not run into one another: the mistake that hid the position readout under the footer three times.
       {const blocks = [...document.querySelectorAll('.brand, .header-actions, .area, .compass, .mini-wrap, .position, .controls, .view-actions, footer, #sun-open, #discovery')].filter(visible), hit = []; for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {const a = blocks[i], b = blocks[j]; if (a.contains(b) || b.contains(a)) continue; const p = a.getBoundingClientRect(), q = b.getBoundingClientRect(), w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top); if (w > 3 && h > 3) hit.push(`${label(a).slice(0, 16)} / ${label(b).slice(0, 16)} (${Math.round(h)} px)`);} m.blocksOverlap = hit;}
       // How much of the screen is picture: sample a grid and see what a finger would land on.

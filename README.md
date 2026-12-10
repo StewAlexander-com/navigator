@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.84 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.85 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.84: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.85: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -28,7 +28,7 @@ Known limits at v0.1.84: where sidewalks are mapped as their own paths (midtown 
 
 **Walking.** W or Arrow Up walks forward and S or Arrow Down walks back; A and D step sideways; Arrow Left and Right turn; Page Up and Page Down tilt the view; dragging looks around. Touch buttons do the same, and holding a move button speeds up, to 35 mph. On a road, forward follows the road rather than the camera. A tap on Left or Right takes the next junction on that side (remembered for 80 m or 30 seconds); turning the view 18 degrees or more toward a side street within 60 m, then walking forward, takes it too. **Picking a street:** tap a street's name on a signpost and you are carried onto that street, facing down it. Or turn the view toward any other street within 70 m: a **Go down …** button appears on it (for a street with no name it asks, e.g. **Go down this unnamed path?**); press it to be carried there, ignore it to stay. Stepping off the road's edge opens **Go off road?**: Yes lets you roam, No puts you back on the centre of the road. Recenter restores the starting pose. At the edge of the loaded area you are offered the next 800 m square; the scene is drawn to 180 m.
 
-**Drone view.** **Drone view** (beside Recenter) looks down from above your position. The same keys and buttons fly it: forward, back and sideways at 15 mph, Left and Right or a drag to turn. There is no up or down. **Back to street view** (the same button) or Escape flies you back down to first person where you stood.
+**Drone view.** **Drone view** (beside Recenter) looks down from above your position. The same keys and buttons fly it: forward, back and sideways at 15 mph, Left and Right or a drag to turn. There is no up or down. **Street view** (the same button) or Escape flies you back down to first person where you stood.
 
 **Places.** **Change place** searches places and addresses. Arriving plays the fly-in; any key or tap during the survey lands at once. Tap a building label for its card and an online cross-check; opening a named place's card stamps the passport. Hover or tap the overview circle to enlarge it; it opens OpenStreetMap at the spot.
 
@@ -125,6 +125,13 @@ An aid to finding your way and to seeing how a place is laid out: a second viewp
 - **Street names on the streets.** Each named street within 320 m of the point looked at is tagged along its own line, turned to read left to right, bigger roads first, repeated every 170 m on a long street (three at most), 22 tags at most. Overlapping tags give way.
 - **Landmarks.** Up to eight landmarks (public venues and notable sights, the same test the street-level pins use) and up to four other named buildings, each tagged above its roof. Addresses and food places are left out.
 - The scene streams around the drone, with tall roofs drawn (v0.1.81), and returns to you on leaving. First-person overlays are hidden while it is up.
+
+v0.1.85, from the first live check (Ottawa and midtown Manhattan). The climb, level flight at 6.6 m/s, the unmoved position, the tags, sliding round a tower and the 2.6 s return all worked. Four faults, fixed:
+
+- **The picture washed out to flat beige as the drone left you.** Haze and the draw radius were measured from where you stand, not from where the drone looks, so 300 m away nothing was left. They are now centred on the point the drone looks at (`renderer.js`, `setFocus`).
+- **Shops were tagged as landmarks** ("Universal Jewelers"). The "other named buildings" now take only a building's own name, not one borrowed from a shop or office mapped inside it.
+- **The "Drone view" card stayed on the picture.** It now fades after six seconds.
+- **Tags ran under the panels.** They keep clear of the place block, compass, overview circle and controls.
 
 Limits: manual mode only (with GPS on the button explains); the drone stops at the edge of the loaded 800 m square and does not offer the next one; tags are text over the picture, so a tower can stand in front of the street a tag names; the landmark list covers 220 m around the drone, the reach of the building labels.
 

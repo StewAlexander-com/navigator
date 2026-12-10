@@ -283,6 +283,7 @@ void main(){
  gl_FragColor=vec4(mix(color,fog,haze*.94),1.);
 }`;
 export function createWorldLayer(player, metrics, onChevronAnchor=null) {
+  let focusOf=null;
   let renderer, scene, camera, building, far, ground, roads, surfaces, trees, shadows, map, chevron, wayfinding, bridges=[], lastRoads=null;
   const anchor=new THREE.Vector4();
   const eye=new THREE.Vector2(), projection=new THREE.Matrix4(), localMatrix=new THREE.Matrix4();
@@ -371,8 +372,10 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
       for(let i=0;i<n;i++){const [x,y,h,r,k]=packed.subarray(i*5,i*5+5);m.makeScale(r,r,h).setPosition(x,y,0);trees.setMatrixAt(i,m);shape.array[i]=k;}
       trees.count=shadows.count=n;trees.instanceMatrix.needsUpdate=true;shape.needsUpdate=true;metrics.trees=n;map?.triggerRepaint();
     },
+    setFocus(get){focusOf=get;},
     render(gl,args){
-      eye.set(player.x,player.y);
+      // Haze and the draw radius are measured from where the view is centred: you, or the point the drone looks at (v0.1.85).
+      const centre=focusOf?.()||player;eye.set(centre.x,centre.y);
       chevron.update();
       projection.fromArray(args.defaultProjectionData.mainMatrix);
       camera.projectionMatrix.copy(projection).multiply(localMatrix);

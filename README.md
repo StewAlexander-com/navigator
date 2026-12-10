@@ -121,7 +121,7 @@ The audit above drives the desktop layout with the keyboard. A phone is a differ
 
 **Everything is done by touch**: pointer events of type touch on the on-screen buttons and on the picture. The keyboard is never used.
 
-**Four views, 36 checks** (`MOBILE_CHECKS` in `src/audit/scenarios.js`, probes in `src/audit/mobile.js`):
+**Four views, 42 checks** (`MOBILE_CHECKS` in `src/audit/scenarios.js`, probes in `src/audit/mobile.js`):
 
 - **Layout on a phone.** Nothing scrolls sideways; every control is wholly on screen; no two controls overlap; every control takes a 44 px tap; no text under 11 px; the movement pad is in the lower half; at least 45% of the screen is picture and not panels (measured by what a finger would land on across a grid); a building card fits the screen.
 - **Touch play.** A tap lands you; holding the forward button walks; **letting go stops you within half a second** (a stuck control is the worst fault a touch game can have); the turn button turns; a finger dragged across the picture turns the view and opens nothing; a tapped label opens its card; the drone button takes you up and back, and the forward button flies it.
@@ -166,6 +166,15 @@ Measured and passing: movement began 13 ms after the touch; letting go stopped y
 **The fourth run (v0.1.94, 130 s) scored 99, and the score was too kind.** One check failed (no label found room at the Manhattan stop). But a screenshot of the frame showed the coordinates cut in half by the footer, which no check saw: the third time a change to text size at the foot of the screen pushed the readout under the footer, and the third time it was found by eye. The cause was one assumption, that the footer is 36 px tall. v0.1.95 removes the assumption (the bottom panel rests on the footer's measured height) and adds the check that would have caught all three: the fixed blocks of the screen must not run into one another. On a phone a label may now sit up to 70 px further from its wall to find room.
 
 A score of 99 with a visible fault on screen is the reminder that the checks measure what I thought to measure. Each run so far has needed eyes on the frame as well.
+
+**Folds (v0.1.95).** On a phone the screen is the picture, and the panels were taking it. What you do not play with is folded away and opens on a tap:
+
+- **The place block** shows the place's name, with search beside it as an icon and a ▾. Behind the ▾: the setting line, the data line, the full Change place button, Check with a shadow, and the discovery count.
+- **The foot of the screen** shows "© OpenStreetMap" and an ⓘ. Behind the ⓘ: your coordinates, eye height and view radius, the road status line, the full credit, and Performance.
+- **Use my location** is its dot, with its name kept for screen readers.
+- **Never folded**: the movement pad, drone view, recenter, expand, the menu, the compass, the overview circle and the street name. The pad and view buttons are more transparent.
+
+Desktop is unchanged. The audit holds the folds to their purpose with six layout checks: with everything folded at least 70% of the screen is uncovered (measured against every panel's outline, not only what takes a tap); no more than 14 controls show; pad, drone, recenter, menu and search are all present at 44 px; the street name stays; the map credit stays readable; and each fold is really folded, opens on a tap, and closes again.
 
 Limits. In the frame, timings are this computer's, not a phone's: run it on a real phone for real numbers. Touch here is synthetic: it cannot test a real finger's size, two fingers at once, the browser's own gestures (pull to refresh, the back swipe) or rotation. Flicker is judged from 49 points of the picture, so a flicker confined to one small area can be missed.
 

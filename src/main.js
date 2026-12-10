@@ -701,6 +701,12 @@ for(const button of document.querySelectorAll('[data-key]')){button.addEventList
 // tall. On a phone the footer wraps to two lines, and each time its text grew it rose over the position readout.
 // The panel now sits on whatever height the footer really has.
 {const foot=document.querySelector('footer'),set=()=>document.documentElement.style.setProperty('--footer',foot.offsetHeight+'px');set();try{new ResizeObserver(set).observe(foot);}catch{addEventListener('resize',set);}}
+// FOLDS (v0.1.95). On a phone the screen is the picture, and the panels were taking it: a place block of five lines and
+// two buttons, a position readout, a status line and a two-line footer. They are folded away behind two small
+// buttons, and open on a tap: the place block shows its name with search beside it (the rest behind ▾), and the foot
+// of the screen shows the map credit (position, road status, the full credit and Performance behind ⓘ). The movement
+// pad, the view buttons, the compass, the overview and the street name are never folded: you play with those.
+for(const [id,cls,shut,open] of [['area-toggle','area-open','▾','▴'],['info-toggle','info-open','ⓘ','✕']]){const b=$(id);b.onclick=()=>{const on=document.body.classList.toggle(cls);b.setAttribute('aria-expanded',String(on));b.textContent=on?open:shut;scheduleLayout();};}
 const capture=(el,id)=>{try{el.setPointerCapture(id);}catch{/* the press still counts */}};
 for(const button of document.querySelectorAll('[data-key]')){const up=()=>{keys.delete(button.dataset.key);button.classList.remove('active');};
  button.addEventListener('pointerdown',e=>{e.preventDefault();capture(button,e.pointerId);keys.add(button.dataset.key);button.classList.add('active');start();});for(const type of ['lostpointercapture','pointerup','pointercancel'])button.addEventListener(type,up);}

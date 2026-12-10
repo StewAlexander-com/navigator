@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.85 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.86 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.85: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.86: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -112,6 +112,22 @@ Per chunk, not per building, so prepared geometry stays cacheable. Chunks within
 Transition: the full-detail shader fades windows, doors, fascias and siding out between 90 and 150 m, and silhouettes use the same lighting with no façade, so crossing the boundary changes outline slightly, not surface. One fog curve now spans 105–294 m (was 63–176 m). Roads keep their 180 m reach and blend into the ground colour from 130 m so no road edge shows in the wider view.
 
 Resource rule: a near chunk that would exceed the 90,000-vertex full-detail budget is downgraded to silhouettes instead of being omitted. Bundled LA at the start pose: 12 full chunks (45 buildings, 5,463 vertices), 20 silhouette chunks (57 buildings, 3,150 vertices, 105 KiB), chunk update 21.6 ms cold / 1.8 ms warm in Node. Silhouettes are the "flat silhouette" option from the brief; textured billboard impostors are not used (they need offscreen rendering per building and add texture memory). OSM supplies no façade data, so distant façade detail is not lost information.
+
+### The audit: a test platform for the whole experience (v0.1.86)
+
+The unit tests check functions. Most of the faults found in use were not in any one function: forward snapping back after a standing turn, the drone's picture washing out, no fly-in at all. They only show when the real page is driven through a real place. The audit does that, and judges the result from four points of view: **playability**, **user experience**, **navigation aid** and **educational aid**.
+
+**Run it:** open the app with `?audit=full` (six places, about ten minutes) or `?audit=quick` (two places). Leave the tab in front; it drives itself and ends on a report. Each place is its own page load. The report can be downloaded as JSON and is also at `window.navigatorAudit`.
+
+**The places** differ on purpose: a small-town street (Mebane), a high-rise grid (Manhattan), nameless driveways (Ottawa), thinly mapped rural tropics (Rowena Village), a landmark on a roundabout (Paris), switchbacks (Lombard Street).
+
+**What a visit does** (`src/audit/runner.js`), using only what a person can: keys, buttons, and what is on screen. Arrive and land; read the scene; walk forward; turn while standing and walk; look round for streets on offer and take one; open a building card; open the passport; search; fly the drone out and come back; inspect the controls. Two extra instruments: `navigatorDiagnostics()` for state the screen does not show, and `navigatorProbe.picture()`, which samples the 3D view straight after a frame is drawn and reports its contrast, so a blank or washed-out picture is caught.
+
+**The 34 checks** (`src/audit/scenarios.js`) each belong to one view and carry a weight from 1 (polish) to 3 (the app fails its purpose without it). A view's score is the weighted share of its checks that passed, among those that ran. A check whose measurement could not be taken is reported as not measured, never as a failure.
+
+**Beyond faults.** The report has two further sections. *Enhancements the measurements point to*: ten rules that propose an in-scope change where the evidence is there, naming the places it was seen (an unnamed street under you, no landmark to tag from the air, a card with under three facts, following a sidewalk in place of its street, a wait over ten seconds). *Worth weighing, not measurable yet*: eight candidate features (a destination to walk to, a trail, tap a street in drone view, "what am I looking at?", a passport quiz, the living sky, solid buildings, the drone with GPS), each with the check that would show it worked.
+
+Limits. It judges what can be measured: it cannot tell whether a label is true, a landmark looks right, or the walk feels good; those still need eyes. It needs the network and the tab in front (browsers slow timers in background tabs). The places are fixed points, so a score is comparable between versions, not a grade of the whole world. Timings include the map servers' own speed.
 
 ### Drone view (v0.1.84)
 

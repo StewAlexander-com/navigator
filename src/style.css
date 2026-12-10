@@ -142,3 +142,12 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
 
 /* v0.1.93, mobile audit second run: remaining small text and one small control on a phone */
 @media(max-width:700px){#area-eyebrow,#data-state,#discovery,#position-label{font-size:11px}#stats-toggle{min-height:44px}#arrival-card{max-width:78vw}}
+
+/* v0.1.94, mobile audit third run */
+@media(max-width:700px){
+ .position small{display:none}                       /* eye height and view radius: cut off by the footer once the caption grew */
+ #discovery{left:17px;right:auto}                    /* it sat over the street sign, mid-picture */
+ .mini-scale,#road-cache-status,#stats-toggle,footer,footer a{font-size:11px}
+ .building-pill button::after{inset:-14px}           /* a shrunken label's "i" took a 37 px tap */
+ body.droning #arrival-card{padding:6px 12px;max-width:70vw}body.droning #arrival-name{font-size:15px}body.droning #arrival-facts{font-size:11px}
+}

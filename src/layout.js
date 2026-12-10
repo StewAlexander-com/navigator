@@ -44,8 +44,11 @@ export function overlapCount(rects) {let n = 0; for (let i = 0; i < rects.length
 // top to bottom (the mobile audit found no label on screen at two of three stops, all "no room"). Where its own
 // column has no room it now tries half its width to either side, which keeps it over or beside its building.
 export function fitPill(pill, taken, viewport, options = {}) {
-  const own = fitColumn(pill, taken, viewport, options); if (own.on || own.state !== 'no room on screen') return own;
-  for (const shift of [-.5, .5]) {const moved = fitColumn({...pill, x: pill.x + shift * pill.w}, taken, viewport, {...options, anchor: pill.x}); if (moved.on) return moved;}
+  // `options.prefer` is the side it stood on last time (0, -.5 or .5). That side is tried first, so a label does not hop
+  // between columns from frame to frame (v0.1.94: the hop made one blink 26 times in six seconds).
+  const at = shift => shift ? fitColumn({...pill, x: pill.x + shift * pill.w}, taken, viewport, {...options, anchor: pill.x}) : fitColumn(pill, taken, viewport, options);
+  const prefer = options.prefer || 0, own = at(0); if (!own.on && own.state !== 'no room on screen') return own;
+  for (const shift of [prefer, ...[0, -.5, .5].filter(s => s !== prefer)]) {const fit = shift === 0 ? own : at(shift); if (fit.on) return {...fit, shift};}
   return own;
 }
 function fitColumn({x, y, top = y, base = y, w, h, slack = 28}, taken, viewport, {margin = 8, edge = 20, anchor = x} = {}) {

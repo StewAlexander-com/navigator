@@ -592,11 +592,11 @@ function enterDrone(){worldLayer?.setFocus(()=>drone&&!drone.rise?drone:null);
  // are inside one or against its wall), the climb leans just clear of it.
  const height=droneWant(skylineNear(labels.solids,player.x,player.y)),up=avoid({x:player.x,y:player.y},labels.solids,-Infinity,DRONE.column),clear=avoid(up,labels.solids,height),at=droneFocus(clear,player.heading,height);
  drone={x:at.x,y:at.y,heading:player.heading,height,rise:calm.matches?null:{t0:performance.now()}};droneTags.at=0;
- document.body.classList.add('droning','drone-hint');clearTimeout(droneTags.hint);droneTags.hint=setTimeout(()=>document.body.classList.remove('drone-hint'),6000);$('drone').textContent='Street view';$('drone').setAttribute('aria-pressed','true');
+ document.body.classList.add('droning','drone-hint');clearTimeout(droneTags.hint);droneTags.hint=setTimeout(()=>document.body.classList.remove('drone-hint'),6000);$('drone-label').textContent='Street view';$('drone-icon').textContent='⇩';$('drone').setAttribute('aria-label','Street view');$('drone').setAttribute('aria-pressed','true');
  $('arrival-name').textContent='Drone view';$('arrival-facts').textContent='You have not moved. Fly with the arrows; drag to turn.';
  busy=true;worker.postMessage({type:'rebuild',aerial:true,id:++requestId,x:drone.x,y:drone.y,heading:drone.heading});camera();start();}
 function leaveDrone(rebuild=true){
- if(!drone)return;const was=drone;drone=null;keys.clear();document.body.classList.remove('droning','drone-hint');$('drone').textContent='Drone view';$('drone').setAttribute('aria-pressed','false');
+ if(!drone)return;const was=drone;drone=null;keys.clear();document.body.classList.remove('droning','drone-hint');$('drone-label').textContent='Drone view';$('drone-icon').textContent='⇧';$('drone').setAttribute('aria-label','Drone view');$('drone').setAttribute('aria-pressed','false');
  for(const el of droneTags.pool.values())el.remove();droneTags.pool.clear();$('drone-you').hidden=true;$('drone-where').hidden=true;
  if(!rebuild)return;
  // A short fly-in back to where you stand: hold above your spot, facing as the drone did, until the buildings

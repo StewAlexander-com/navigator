@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.91 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.92 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.91: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.92: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -121,7 +121,7 @@ The audit above drives the desktop layout with the keyboard. A phone is a differ
 
 **Everything is done by touch**: pointer events of type touch on the on-screen buttons and on the picture. The keyboard is never used.
 
-**Four views, 32 checks** (`MOBILE_CHECKS` in `src/audit/scenarios.js`, probes in `src/audit/mobile.js`):
+**Four views, 34 checks** (`MOBILE_CHECKS` in `src/audit/scenarios.js`, probes in `src/audit/mobile.js`):
 
 - **Layout on a phone.** Nothing scrolls sideways; every control is wholly on screen; no two controls overlap; every control takes a 44 px tap; no text under 11 px; the movement pad is in the lower half; at least 45% of the screen is picture and not panels (measured by what a finger would land on across a grid); a building card fits the screen.
 - **Touch play.** A tap lands you; holding the forward button walks; **letting go stops you within half a second** (a stuck control is the worst fault a touch game can have); the turn button turns; a finger dragged across the picture turns the view and opens nothing; a tapped label opens its card; the drone button takes you up and back, and the forward button flies it.
@@ -131,6 +131,21 @@ The audit above drives the desktop layout with the keyboard. A phone is a differ
 As with the desktop audit, the report ends with enhancements the measurements point to (seven rules: larger taps, more picture, steadier labels, faded-in scenery, a lighter scene, a quicker touch, controls kept apart) and candidates it cannot measure yet (a thumb stick, dragging the map to fly the drone, a landscape layout, a slow-phone floor, a haptic tick).
 
 **In the app (v0.1.91):** an on-screen control's press used to depend on the browser granting pointer capture, and threw before the key was set when it was refused. A press now counts either way, and letting go is heard on pointer-up and pointer-cancel as well as on lost capture, so a control cannot be left held down.
+
+**The first run (v0.1.91, 137 s) scored 86:** touch play 100, timing 100, layout 82, stability 67.
+
+What was true, and is fixed in v0.1.92:
+- **"Drone view" spilled out of its button over Recenter** on a phone. Seen in a screenshot of the frame; the audit missed it, because it compared the buttons' boxes and the text had left its box. The button shows an arrow at phone size, as its neighbours show icons, and the audit has a check for a label that does not fit.
+- **Four controls took under a 44 px tap**: Use my location and Change place (36), Check with a shadow (32), the menu (43). All 44 now.
+- **Text under 11 px**: the STREET caption (8), the "Crosses …" line (9), MANUAL on the compass (6), the compass point (10), Use my location (10), address lines on labels (10.5). All 11 now.
+- **No building label found room at the Manhattan stop** on a phone: both were "no room on screen". Not fixed; the audit now checks it and proposes it.
+
+What was the audit's fault:
+- "A label blinks while you stand still" (Manhattan, Paris) and "a label moves" (all three) were the scene settling in the first seconds after landing. Watching the same spot by hand for seven seconds, nothing changed. It now waits for the scene to settle before the still test, and reports how long that took.
+- The layout-shift score (0.33 to 0.65) counted every label that moved as you walked, which is what labels do. It is now taken only while standing still.
+- Tap size counted the brand link and the map attribution as controls. It counts buttons.
+
+Measured and passing: movement began 13 ms after the touch; letting go stopped you dead; 120 frames a second with no frame over 10 ms (this computer, not a phone); no flicker and no popping in the picture; a drag turned the view 22 degrees and opened nothing; the drone went up, flew 27 m and came back by touch.
 
 Limits. In the frame, timings are this computer's, not a phone's: run it on a real phone for real numbers. Touch here is synthetic: it cannot test a real finger's size, two fingers at once, the browser's own gestures (pull to refresh, the back swipe) or rotation. Flicker is judged from 49 points of the picture, so a flicker confined to one small area can be missed.
 

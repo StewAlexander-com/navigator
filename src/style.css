@@ -128,3 +128,14 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
 
 /* v0.1.88: the audit found these under 36 px, hard to hit on a phone */
 #gps,#place-open,#stats-toggle{min-height:36px}
+
+/* v0.1.92, from the mobile audit's first run: on a phone "Drone view" spilled out of its button over Recenter (the
+   button now shows an arrow there, as its neighbours show icons), four controls took under a 44 px tap, and five
+   pieces of text were under 11 px. */
+#drone-icon{font-style:normal}
+@media(max-width:700px){
+ #gps,#place-open,#sun-open,#menu{min-height:44px}#menu{min-width:44px}
+ #gps{font-size:11px}#sun-open{font-size:11px}
+ #street-kind,#street-next,#cardinal{font-size:11px}#heading-source{font-size:11px;letter-spacing:0}
+ .building-pill small,.pill-text small{font-size:11px}
+}

@@ -29,23 +29,31 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
     }],
     ['Measuring the layout', async m => {
       const el = document.scrollingElement || document.documentElement; m.overflowX = Math.max(0, el.scrollWidth - innerWidth);
-      const controls = [...document.querySelectorAll('button, a[href], [role="button"]')].filter(visible), rect = b => b.getBoundingClientRect();
+      // Controls are what you play with: buttons. Links (the brand, the attribution) are counted for position, not for tap size.
+      const controls = [...document.querySelectorAll('button, a[href], [role="button"]')].filter(visible), rect = b => b.getBoundingClientRect(), buttons = controls.filter(b => b.tagName !== 'A');
       m.controls = controls.length; m.offscreen = controls.filter(b => {const r = rect(b); return r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1;}).map(label);
       const hit = b => {const r = rect(b), a = getComputedStyle(b, '::after'), grow = a.content !== 'none' && a.position === 'absolute' ? Math.max(0, -(parseFloat(a.top) || 0)) : 0; return Math.min(r.width, r.height) + 2 * grow;};
-      m.smallTaps = controls.filter(b => hit(b) < PHONE.tap).map(b => `${label(b)} (${Math.round(hit(b))})`);
+      m.smallTaps = buttons.filter(b => hit(b) < PHONE.tap).map(b => `${label(b)} (${Math.round(hit(b))})`);
+      // A label that does not fit its button spills over its neighbour (v0.1.91: "Drone view" over Recenter), which comparing the buttons' boxes cannot see.
+      m.spilling = buttons.filter(b => b.scrollWidth > b.clientWidth + 2 || b.scrollHeight > b.clientHeight + 2).map(label);
       const over = []; for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {const a = controls[i], b = controls[j]; if (a.contains(b) || b.contains(a)) continue; const p = rect(a), q = rect(b), w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top); if (w > 3 && h > 3) over.push(`${label(a)} / ${label(b)}`);} m.overlaps = over;
-      const tiny = []; for (const e of document.querySelectorAll('body *')) {if (!visible(e) || e.closest('#audit-banner') || ![...e.childNodes].some(c => c.nodeType === 3 && c.textContent.trim().length > 1)) continue; const size = parseFloat(getComputedStyle(e).fontSize); if (size < 11) tiny.push(`${label(e)} (${size.toFixed(1)})`);} m.tinyText = [...new Set(tiny)];
+      const tiny = []; for (const e of document.querySelectorAll('body *')) {if (!visible(e) || e.closest('#audit-banner') || e.closest('[aria-hidden="true"]') || ![...e.childNodes].some(c => c.nodeType === 3 && c.textContent.trim().length > 1)) continue; const size = parseFloat(getComputedStyle(e).fontSize); if (size < 11) tiny.push(`${label(e)} (${size.toFixed(1)})`);} m.tinyText = [...new Set(tiny)];
       const f = forward(); if (f) m.padCentre = mid(f)[1] / innerHeight;
       // How much of the screen is picture: sample a grid and see what a finger would land on.
       let pic = 0, all = 0; for (let y = .04; y < 1; y += .048) for (let x = .06; x < 1; x += .11) {all++; const e = document.elementFromPoint(x * innerWidth, y * innerHeight); if (e && (e.id === 'map' || e.tagName === 'CANVAS' || e.closest('#map'))) pic++;} m.pictureShare = pic / all;
     }],
     ['Standing still', async m => {
+      // First let the scene settle after landing (labels fade in, the street name eases into place): wait until nothing
+      // has changed for a second and a half, eight seconds at most. Only then is a change a flicker.
+      {const sig = () => [...document.querySelectorAll('.building-pill.on, #street-pill:not([hidden])')].map(e => {const r = e.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top);}).join('|') + text('street-name'); let last = sig(), quiet = performance.now(); const t = performance.now(); while (performance.now() - t < 8000 && performance.now() - quiet < 1500) {await wait(150); const now = sig(); if (now !== last) {last = now; quiet = performance.now();}} m.settleMs = performance.now() - t - 1500;}
+      const shown = (D().labels?.pills || []); m.labelsWanted = shown.length; m.labelsShown = shown.filter(p => p.state === 'shown').length; m.labelsNoRoom = shown.filter(p => /no room/.test(p.state)).length;
+      const shift0 = shift;
       const t0 = performance.now(), street = text('street-name'); let changes = 0, was = street;
       const place = () => [...document.querySelectorAll('.building-pill.on, #street-pill:not([hidden])')].map(e => {const r = e.getBoundingClientRect(); return [e, r.left, r.top];});
       const before = place(), lit = [];
       const labels = await watchLabels(async () => {for (let i = 0; i < 16; i++) {const p = await window.navigatorProbe?.picture(); if (p) lit.push(p.mean); await wait(220); const now = text('street-name'); if (now !== was) {changes++; was = now;}}});
       const after = new Map(place().map(([e, x, y]) => [e, [x, y]])); let jitter = 0; for (const [e, x, y] of before) {const q = after.get(e); if (q) jitter = Math.max(jitter, Math.hypot(q[0] - x, q[1] - y));}
-      m.stillSeconds = (performance.now() - t0) / 1000; m.stillToggles = labels.total; m.stillJitter = jitter; m.stillStreetChanges = changes; if (lit.length > 3) m.stillFlicker = Math.max(...lit) - Math.min(...lit);
+      m.stillSeconds = (performance.now() - t0) / 1000; m.layoutShift = shift === null ? undefined : shift - shift0; m.stillToggles = labels.total; m.stillJitter = jitter; m.stillStreetChanges = changes; if (lit.length > 3) m.stillFlicker = Math.max(...lit) - Math.min(...lit);
     }],
     ['Walking by touch', async m => {
       const f = forward(); if (!f) throw new Error('no forward button on screen');
@@ -77,6 +85,6 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
       await wait(800); const a = D().drone, f = forward(); press(f); const fr = await frames(4000); release(f); const z = D().drone; m.droneMetres = Math.hypot(z.x - a.x, z.y - a.y); if (fr) m.droneFps = fr.fps;
       await wait(300); fingerTap($('drone')); m.droneClosed = !!await until(() => !D().drone && !D().arrival, 12000, 100); await wait(400);
     }],
-    ['Finishing', async m => {m.layoutShift = shift === null ? undefined : shift; m.errors = errors.slice(0, 8); m.version = (document.documentElement.innerHTML.match(/0\.1\.\d+/) || [])[0];}]
+    ['Finishing', async m => {m.errors = errors.slice(0, 8); m.version = (document.documentElement.innerHTML.match(/0\.1\.\d+/) || [])[0];}]
   ];
 }

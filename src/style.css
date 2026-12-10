@@ -151,3 +151,27 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
  .building-pill button::after{inset:-14px}           /* a shrunken label's "i" took a 37 px tap */
  body.droning #arrival-card{padding:6px 12px;max-width:70vw}body.droning #arrival-name{font-size:15px}body.droning #arrival-facts{font-size:11px}
 }
+
+/* v0.1.95: the bottom panel rests on the footer's real height (set from main.js) */
+.bottom{bottom:var(--footer,36px)}
+
+/* v0.1.95: folds. Desktop shows everything and no fold buttons; a phone shows the essentials and opens the rest on a tap. */
+.fold,.osm-short{display:none}
+@media(max-width:700px){
+ .fold{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;font-size:18px;line-height:1;border-radius:12px;background:#233c4670;border-color:#ffffff30;pointer-events:auto;flex:none}
+ /* the place block: name, search, fold */
+ .area{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+ .area .eyebrow{order:0;flex:1 0 100%}.area #area-name{order:1;flex:1 1 0;min-width:0;margin:0}.area #place-open{order:2;flex:none}.area #area-toggle{order:3}.area #data-state,.area #detail-state{order:4;flex:1 0 100%;margin:0}
+ body:not(.area-open) .area .eyebrow,body:not(.area-open) .area #data-state,body:not(.area-open) .area #detail-state,body:not(.area-open) #sun-open,body:not(.area-open) #discovery{display:none!important}
+ body:not(.area-open) .area #place-open{font-size:0;gap:0;width:44px;min-width:44px;height:44px;margin:0;padding:0;justify-content:center}body:not(.area-open) .area #place-open svg{margin:0;width:20px;height:20px}
+ .area #place-open{margin-top:0}
+ /* the header: the location button is its dot */
+ #gps{width:44px;min-width:44px;padding:0;justify-content:center;display:inline-flex;align-items:center}#gps i{margin:0;width:12px;height:12px}
+ #gps #gps-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ /* the foot of the screen: the credit, and the rest behind the fold */
+ body:not(.info-open) .position,body:not(.info-open) #road-cache-status,body:not(.info-open) #stats-toggle,body:not(.info-open) footer .osm-full{display:none!important}
+ body:not(.info-open) footer .osm-short{display:inline}body:not(.info-open) footer{min-height:0;padding-top:2px;padding-bottom:calc(2px + env(safe-area-inset-bottom));background:#152d37b0}
+ body.info-open .position small{display:block}
+ /* the pad and view buttons let the picture show through */
+ .controls button,.view-actions button{background:#1b343fb8}
+}

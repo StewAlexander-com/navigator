@@ -45,8 +45,25 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
       const tiny = []; for (const e of document.querySelectorAll('body *')) {if (!visible(e) || e.closest('#audit-banner') || e.closest('[aria-hidden="true"]') || ![...e.childNodes].some(c => c.nodeType === 3 && c.textContent.trim().length > 1)) continue; const size = parseFloat(getComputedStyle(e).fontSize); if (size < 11) tiny.push(`${label(e)} (${size.toFixed(1)})`);} m.tinyText = [...new Set(tiny)];
       const f = forward(); if (f) m.padCentre = mid(f)[1] / innerHeight;
       m.covered = covered();
+      // With everything folded (the state a phone opens in): how much of the screen no panel covers, how many controls
+      // show, whether the ones you play with are all there and large enough, and whether the map credit can be read.
+      {const blocks = [...document.querySelectorAll('.brand, .header-actions button, .area, .compass, .mini-wrap, #street-pill, .controls button, .view-actions button, .position, footer, #sun-open, #discovery, #road-cache-status, .building-pill.on, #view-mode')].filter(visible).map(e => e.getBoundingClientRect());
+       let clear = 0, all = 0; for (let y = .02; y < 1; y += .04) for (let x = .04; x < 1; x += .08) {all++; const px = x * innerWidth, py = y * innerHeight; if (!blocks.some(r => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom)) clear++;} m.clearShare = clear / all;
+       m.controlCount = buttons.length;
+       const core = [['forward', forward()], ['back', pad('KeyS')], ['step left', pad('KeyA')], ['step right', pad('KeyD')], ['turn left', pad('ArrowLeft')], ['turn right', pad('ArrowRight')], ['drone view', $('drone')], ['recenter', $('reset')], ['menu', $('menu')], ['search', $('place-open')]];
+       m.coreMissing = core.filter(([, e]) => !e || !visible(e) || hit(e) < PHONE.tap).map(([name, e]) => e && visible(e) ? `${name} (${Math.round(hit(e))} px)` : `${name} (not shown)`);
+       m.creditShown = [...document.querySelectorAll('footer *, footer')].some(e => visible(e) && /OpenStreetMap/.test([...e.childNodes].filter(c => c.nodeType === 3).map(c => c.textContent).join('')));
+       m.streetShown = !!$('street-pill') && visible($('street-pill'));}
+      // The fixed blocks of the screen must not run into one another: the mistake that hid the position readout under the footer three times.
+      {const blocks = [...document.querySelectorAll('.brand, .header-actions, .area, .compass, .mini-wrap, .position, .controls, .view-actions, footer, #sun-open, #discovery')].filter(visible), hit = []; for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {const a = blocks[i], b = blocks[j]; if (a.contains(b) || b.contains(a)) continue; const p = a.getBoundingClientRect(), q = b.getBoundingClientRect(), w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top); if (w > 3 && h > 3) hit.push(`${label(a).slice(0, 16)} / ${label(b).slice(0, 16)} (${Math.round(h)} px)`);} m.blocksOverlap = hit;}
       // How much of the screen is picture: sample a grid and see what a finger would land on.
       let pic = 0, all = 0; for (let y = .04; y < 1; y += .048) for (let x = .06; x < 1; x += .11) {all++; const e = document.elementFromPoint(x * innerWidth, y * innerHeight); if (e && (e.id === 'map' || e.tagName === 'CANVAS' || e.closest('#map'))) pic++;} m.pictureShare = pic / all;
+    }],
+    ['Opening the folds', async m => {
+      // Each fold opens on a tap, shows what it hid, and closes again leaving the screen as it was.
+      const shows = sel => {const e = document.querySelector(sel); return !!e && visible(e);};
+      const fold = async (id, inside) => {const b = $(id); if (!b || !visible(b)) return {present: false}; const before = inside.map(shows); fingerTap(b); await wait(350); const open = inside.map(shows); fingerTap(b); await wait(350); const after = inside.map(shows); return {present: true, hidden: before.every(v => !v), opened: open.some(v => v), closed: after.every(v => !v), tap: Math.round(Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))};};
+      m.foldArea = await fold('area-toggle', ['#data-state', '#area-eyebrow']); m.foldInfo = await fold('info-toggle', ['#coordinates', 'footer .osm-full', '#stats-toggle']);
     }],
     ['Standing still', async m => {
       // First let the scene settle after landing (labels fade in, the street name eases into place): wait until nothing

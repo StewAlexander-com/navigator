@@ -579,18 +579,18 @@ const pick={target:null,at:0,blades:[]};let glide=null;
 // DRONE VIEW (v0.1.84, drone.js). A second viewpoint above where you are: it flies level at 15 mph, and moving it
 // never moves you. `drone` is the point it looks at ({x, y, heading, height}); null in first person.
 let drone=null;const droneTags={at:0,streets:[],marks:[],pool:new Map()};
-function enterDrone(){
+function enterDrone(){worldLayer?.setFocus(()=>drone&&!drone.rise?drone:null);
  if(!ready||drone||arrival||glide)return;if(positioning.state.mode==='gps'){notice('Drone view works in manual mode. Turn GPS off to use it.',5000);return;}
  stop();
  // Straight up from where you stand, to look ahead from above. If a building stands in the way of the climb (you
  // are inside one or against its wall), the climb leans just clear of it.
  const height=droneWant(skylineNear(labels.solids,player.x,player.y)),up=avoid({x:player.x,y:player.y},labels.solids,-Infinity,DRONE.column),clear=avoid(up,labels.solids,height),at=droneFocus(clear,player.heading,height);
  drone={x:at.x,y:at.y,heading:player.heading,height,rise:calm.matches?null:{t0:performance.now()}};droneTags.at=0;
- document.body.classList.add('droning');$('drone').textContent='Back to street view';$('drone').setAttribute('aria-pressed','true');
+ document.body.classList.add('droning','drone-hint');clearTimeout(droneTags.hint);droneTags.hint=setTimeout(()=>document.body.classList.remove('drone-hint'),6000);$('drone').textContent='Street view';$('drone').setAttribute('aria-pressed','true');
  $('arrival-name').textContent='Drone view';$('arrival-facts').textContent='You have not moved. Fly with the arrows; drag to turn.';
  busy=true;worker.postMessage({type:'rebuild',aerial:true,id:++requestId,x:drone.x,y:drone.y,heading:drone.heading});camera();start();}
 function leaveDrone(rebuild=true){
- if(!drone)return;const was=drone;drone=null;keys.clear();document.body.classList.remove('droning');$('drone').textContent='Drone view';$('drone').setAttribute('aria-pressed','false');
+ if(!drone)return;const was=drone;drone=null;keys.clear();document.body.classList.remove('droning','drone-hint');$('drone').textContent='Drone view';$('drone').setAttribute('aria-pressed','false');
  for(const el of droneTags.pool.values())el.remove();droneTags.pool.clear();$('drone-you').hidden=true;
  if(!rebuild)return;
  // A short fly-in back to where you stand: hold above your spot, facing as the drone did, until the buildings
@@ -625,7 +625,9 @@ function placeDrone(project){
  for(const t of droneTags.streets){const a=project(t.x,t.y,.5),b=project(t.x+t.dx*12,t.y+t.dy*12,.5);if(!a.visible||!b.visible)continue;const e=el('s:'+t.name+':'+t.order,'drone-street','');e.textContent=t.name;
   const rot=screenAngle(a,b),r=rot*Math.PI/180,w=e.offsetWidth||90,h=e.offsetHeight||18;boxes.push({x:a.x,y:a.y,w:Math.abs(Math.cos(r))*w+Math.abs(Math.sin(r))*h,h:Math.abs(Math.sin(r))*w+Math.abs(Math.cos(r))*h});items.push({e,x:a.x,y:a.y,rot});}
  const keep=new Set(separate(boxes));
- items.forEach((it,i)=>{if(!it)return;const on=keep.has(i)&&it.x>20&&it.x<innerWidth-20&&it.y>70&&it.y<innerHeight-40;it.e.classList.toggle('on',on);if(on){it.e.style.left=it.x+'px';it.e.style.top=it.y+'px';it.e.style.rotate=it.rot?it.rot.toFixed(1)+'deg':'';}});
+ // Not under the panels: the place block (top left), compass (top centre), overview circle (top right), controls (bottom).
+ const W=innerWidth,H=innerHeight,free=(x,y)=>x>20&&x<W-20&&y>70&&y<H-190&&!(y<290&&(x<Math.min(320,W*.42)||Math.abs(x-W/2)<95||x>W-215));
+ items.forEach((it,i)=>{if(!it)return;const on=keep.has(i)&&free(it.x,it.y);it.e.classList.toggle('on',on);if(on){it.e.style.left=it.x+'px';it.e.style.top=it.y+'px';it.e.style.rotate=it.rot?it.rot.toFixed(1)+'deg':'';}});
  for(const [key,e] of droneTags.pool)if(!live.has(key)){e.remove();droneTags.pool.delete(key);}
 }
 const PATHS=new Set(['footway','path','pedestrian','steps','cycleway','bridleway']);

@@ -64,7 +64,8 @@ test('landmark tags: landmarks first, a few other names, never addresses, food p
     {id: 2, buildingId: 1, name: 'City Hall', special: 'landmark', tier: 'name', x: 110, y: 0, height: 30},
     {id: 3, buildingId: 3, name: 'Acme Building', tier: 'name', x: 10, y: 0, height: 12},
     {id: 4, buildingId: 4, name: '104 Elm Lane', tier: 'address', x: 5, y: 0}, {id: 5, buildingId: 5, name: 'Corner Cafe', special: 'food', tier: 'name', x: 5, y: 5},
-    {id: 6, buildingId: 6, name: 'Old Mill', special: 'landmark', tier: 'name', x: 5000, y: 0}
+    {id: 6, buildingId: 6, name: 'Old Mill', special: 'landmark', tier: 'name', x: 5000, y: 0},
+    {id: 7, buildingId: 7, name: 'Universal Jewelers', nameBasis: 'A place mapped inside this building; the building itself has no name in OpenStreetMap.', tier: 'name', x: 8, y: 0}
   ];
   const tags = landmarkTags(anchors, 0, 0); assert.deepEqual(tags.map(t => t.name), ['City Hall', 'Acme Building']); assert.equal(tags[0].major, true); assert.equal(tags[0].z, 34, 'above the roof'); assert.equal(tags[0].sub, 'Town hall');
 });

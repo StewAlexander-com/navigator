@@ -105,7 +105,7 @@ body.arriving #street-pill,body.arriving #building-pills,body.arriving #notice{o
 
 /* v0.1.84: drone view. First-person overlays are hidden; street and landmark tags sit on the picture. */
 body.droning #street-pill,body.droning #building-pills,body.droning #street-go,body.droning #indoor-pill{display:none!important}
-body.droning #arrival-card{opacity:1;padding:8px 16px}body.droning #arrival-hint{display:none}
+body.droning.drone-hint #arrival-card{opacity:1;padding:8px 16px}body.droning #arrival-hint{display:none}
 body.droning #drone{background:#8ee8e0;color:#062a30;border-color:#8ee8e0;font-weight:700}
 #drone-tags{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;display:none}body.droning #drone-tags{display:block}
 .drone-street,.drone-mark,#drone-you{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;opacity:0;transition:opacity .2s}

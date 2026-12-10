@@ -110,7 +110,8 @@ export function streetTags(roads, x, y, {reach = DRONE.reach, max = DRONE.street
 export function landmarkTags(anchors, x, y, {reach = DRONE.reach} = {}) {
   const seen = new Set(), major = [], named = [];
   for (const a of anchors || []) {
-    const name = a.title || a.name; if (!name || (a.tier && a.tier !== 'name') || a.special === 'food') continue;
+    // A name borrowed from a shop or office mapped inside (it has a `nameBasis`) is not the building's own.
+    const name = a.title || a.name; if (!name || (a.tier && a.tier !== 'name') || a.special === 'food' || (a.special !== 'landmark' && a.nameBasis)) continue;
     const key = a.buildingId ?? a.id ?? name; if (seen.has(key) || seen.has(name)) continue;
     const d = Math.hypot(a.x - x, a.y - y); if (d > reach) continue; seen.add(key); seen.add(name);
     (a.special === 'landmark' ? major : named).push({id: key, name, sub: a.sub || '', x: a.x, y: a.y, z: (a.height || a.z || 6) + 4, d, major: a.special === 'landmark'});

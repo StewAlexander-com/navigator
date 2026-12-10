@@ -115,7 +115,9 @@ export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
       await wait(1200); m.droneCovered = covered();
       // Drone view held sideways: its line and card must not sit across the middle of the picture either.
       if (innerWidth > innerHeight) {const chrome = [...document.querySelectorAll('#arrival-card, #drone-where')].filter(visible).map(e => e.getBoundingClientRect()); let hit = 0, n = 0; for (let y = .2; y < .72; y += .07) for (let x = .27; x < .74; x += .05) {n++; const px = x * innerWidth, py = y * innerHeight; if (chrome.some(r => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom)) hit++;} m.droneMiddleCovered = hit / n;}
-      const a = D().drone, f = forward(); press(f); const fr = await frames(4000); release(f); const z = D().drone; m.droneMetres = Math.hypot(z.x - a.x, z.y - a.y); if (fr) m.droneFps = fr.fps;
+      const a = D().drone, f = forward(); press(f); await wait(2000); m.droneStartSpeed = D().drone.speed; const fr = await frames(7000); m.droneTopSpeed = D().drone.speed; release(f); const z = D().drone; m.droneMetres = Math.hypot(z.x - a.x, z.y - a.y); if (fr) m.droneFps = fr.fps;
+      // Let go, then press again: it must be back at its starting speed.
+      await wait(300); press(f); await wait(700); m.droneAfterSpeed = D().drone.speed; release(f);
       await wait(300); fingerTap($('drone')); m.droneClosed = !!await until(() => !D().drone && !D().arrival, 12000, 100); await wait(400);
     }],
     ['Finishing', async m => {m.errors = errors.slice(0, 8); m.version = (document.documentElement.innerHTML.match(/0\.1\.\d+/) || [])[0];}]

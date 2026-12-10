@@ -78,7 +78,8 @@ const PROBES = [
   }],
   ['Flying the drone', async m => {
     const you = D().player, t0 = performance.now(); $('drone').click(); const up = await until(() => D().drone && !D().drone.rising, 8000, 100); if (!up) {m.droneUpMs = Infinity; return;} m.droneUpMs = performance.now() - t0;
-    await wait(1200); const a = D().drone, t1 = performance.now(); await hold('ArrowUp', 9000); const b = D().drone; m.droneSpeed = Math.hypot(b.x - a.x, b.y - a.y) / ((performance.now() - t1) / 1000); m.droneHeight = b.height;
+    // The first 2.5 s for its starting speed (it does not speed up before 3 s), then on to 9 s for its top speed.
+    await wait(1200); const a = D().drone, t1 = performance.now(); key('keydown', 'ArrowUp'); await wait(2500); const mid = D().drone, tm = performance.now(); m.droneSpeed = Math.hypot(mid.x - a.x, mid.y - a.y) / ((tm - t1) / 1000); await wait(6500); m.droneTopSpeed = D().drone.speed; key('keyup', 'ArrowUp'); const b = D().drone; m.droneHeight = b.height;
     await wait(1500); const d = D().drone; m.droneStreets = d.streets.length; m.droneLandmarks = d.landmarks.length; m.droneYou = !!d.you; if (d.where !== undefined) m.droneWhere = d.where; m.droneTags = [...d.streets, ...d.landmarks].slice(0, 8); m.pictureDrone = await window.navigatorProbe?.picture();
     const t2 = performance.now(); $('drone').click(); await until(() => !D().drone && !D().arrival, 12000, 100); m.droneBackMs = performance.now() - t2; const p = D().player; m.droneMovedYou = Math.hypot(p.x - you.x, p.y - you.y); await wait(400);
   }],

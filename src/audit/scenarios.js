@@ -56,7 +56,8 @@ export const CHECKS = Object.freeze([
   // ---- drone
   {id: 'drone-up', view: 'play', weight: 2, asks: 'Drone view opens within 5 seconds', needs: ['droneUpMs'], test: m => ok(m.droneUpMs <= 5000, n(m.droneUpMs / 1000, 1) + ' s')},
   {id: 'drone-picture', view: 'experience', weight: 3, asks: 'Drone view stays a picture after flying 60 m', needs: ['pictureDrone'], test: m => ok(m.pictureDrone.spread >= 10 && m.pictureDrone.distinct >= 5, `contrast ${n(m.pictureDrone.spread)}, ${m.pictureDrone.distinct} tones`)},
-  {id: 'drone-speed', view: 'play', weight: 1, asks: 'The drone flies at about 15 mph', needs: ['droneSpeed'], test: m => ok(m.droneSpeed > 5.5 && m.droneSpeed < 8, n(m.droneSpeed * 2.23694, 1) + ' mph')},
+  {id: 'drone-speed', view: 'play', weight: 1, asks: 'The drone starts at about 15 mph', needs: ['droneSpeed'], test: m => ok(m.droneSpeed > 5.5 && m.droneSpeed < 8, n(m.droneSpeed * 2.23694, 1) + ' mph')},
+  {id: 'drone-ramp', view: 'play', weight: 2, asks: 'Held forward, the drone speeds up to about twice its starting speed', needs: ['droneSpeed', 'droneTopSpeed'], test: m => ok(m.droneTopSpeed > m.droneSpeed * 1.7 && m.droneTopSpeed < m.droneSpeed * 2.3, `${n(m.droneSpeed * 2.23694, 1)} to ${n(m.droneTopSpeed * 2.23694, 1)} mph`)},
   {id: 'drone-streets', view: 'navigation', weight: 2, asks: 'Drone view names at least two streets', needs: ['droneStreets'], test: m => ok(m.droneStreets >= 2, `${m.droneStreets} named`)},
   {id: 'drone-landmarks', view: 'education', weight: 1, asks: 'Drone view tags at least one landmark', needs: ['droneLandmarks'], test: m => ok(m.droneLandmarks >= 1, `${m.droneLandmarks} tagged`)},
   {id: 'drone-you', view: 'navigation', weight: 2, asks: 'Drone view shows where you are', needs: ['droneYou'], test: m => ok(m.droneYou, m.droneYou ? 'marked' : 'no marker')},
@@ -172,6 +173,7 @@ export const MOBILE_CHECKS = Object.freeze([
   {id: 'label-tap', view: 'touch', weight: 2, asks: 'Tapping a building label opens its card', needs: ['cardOpened'], test: m => ok(m.cardOpened, m.cardTitle || 'did not open')},
   {id: 'drone-touch', view: 'touch', weight: 2, asks: 'The drone button opens drone view and brings you back', needs: ['droneOpened', 'droneClosed'], test: m => ok(m.droneOpened && m.droneClosed, `${m.droneOpened ? 'up' : 'did not open'}, ${m.droneClosed ? 'back' : 'did not return'}`)},
   {id: 'drone-fly-touch', view: 'touch', weight: 1, asks: 'The forward button flies the drone', needs: ['droneOpened', 'droneMetres'], test: m => ok(m.droneMetres >= 10, `${n(m.droneMetres)} m`)},
+  {id: 'drone-ramp-touch', view: 'touch', weight: 2, asks: 'Held forward by touch, the drone speeds up to about twice its starting speed, and slows again when let go', needs: ['droneOpened', 'droneStartSpeed', 'droneTopSpeed', 'droneAfterSpeed'], test: m => ok(m.droneTopSpeed > m.droneStartSpeed * 1.7 && m.droneTopSpeed < m.droneStartSpeed * 2.3 && m.droneAfterSpeed < m.droneStartSpeed * 1.15, `${n(m.droneStartSpeed * 2.23694, 1)} to ${n(m.droneTopSpeed * 2.23694, 1)} mph, then ${n(m.droneAfterSpeed * 2.23694, 1)} after letting go`)},
   // ---- timing
   {id: 'first-picture', view: 'timing', weight: 2, asks: 'The place is on screen within 20 seconds', needs: ['readyMs'], test: m => ok(m.readyMs <= 20000, n(m.readyMs / 1000, 1) + ' s')},
   {id: 'touch-latency', view: 'timing', weight: 3, asks: 'You start moving within 150 ms of touching forward', needs: ['latencyMs'], test: m => ok(m.latencyMs <= 150, n(m.latencyMs) + ' ms')},

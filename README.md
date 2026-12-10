@@ -1,6 +1,6 @@
 # Navigator
 
-A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.99 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
+A first-person explorer of real OpenStreetMap streets, built as an educational tool: go anywhere, land on a named street, and walk it. It runs in the browser as a GitHub Pages PWA. **v0.1.100 · Prototype G.** Sensors are off until you enable them; the app never requests a camera and does not provide route guidance.
 
 What it does today:
 
@@ -15,7 +15,7 @@ What it does today:
 
 Each change is described under its version heading in [Level of detail (Prototype G)](#level-of-detail-prototype-g), newest first, with its limits.
 
-Known limits at v0.1.99: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
+Known limits at v0.1.100: where sidewalks are mapped as their own paths (midtown Manhattan), a turn made with the keys can put you on the sidewalk rather than the street, and the street name then reads blank (the **Go down** button prefers the named street); there is no on-screen sign that a tapped turn is pending; picking a street carries you to it in a straight line, through anything in between; the arrival flight can approach from the side of the street it lands on; trees and bridges are not treated as flight obstacles; there is no collision with buildings.
 
 [![Navigator showing sunlit OSM buildings, a floating South Spring Street label, and a cyan compass chevron in the Los Angeles demo](docs/images/navigator-hero.png)](https://stewalexander-com.github.io/navigator/)
 
@@ -28,7 +28,7 @@ Known limits at v0.1.99: where sidewalks are mapped as their own paths (midtown 
 
 **Walking.** W or Arrow Up walks forward and S or Arrow Down walks back; A and D step sideways; Arrow Left and Right turn; Page Up and Page Down tilt the view; dragging looks around. Touch buttons do the same, and holding a move button speeds up, to 35 mph. On a road, forward follows the road rather than the camera. A tap on Left or Right takes the next junction on that side (remembered for 80 m or 30 seconds); turning the view 18 degrees or more toward a side street within 60 m, then walking forward, takes it too. **Picking a street:** tap a street's name on a signpost and you are carried onto that street, facing down it. Or turn the view toward any other street within 70 m: a **Go down …** button appears on it (for a street with no name it asks, e.g. **Go down this unnamed path?**); press it to be carried there, ignore it to stay. Stepping off the road's edge opens **Go off road?**: Yes lets you roam, No puts you back on the centre of the road. Recenter restores the starting pose. At the edge of the loaded area you are offered the next 800 m square; the scene is drawn to 180 m.
 
-**Drone view.** **Drone view** (beside Recenter) looks down from above your position. The same keys and buttons fly it: forward, back and sideways at 15 mph, Left and Right or a drag to turn. There is no up or down. **Street view** (the same button) or Escape flies you back down to first person where you stood.
+**Drone view.** **Drone view** (beside Recenter) looks down from above your position. The same keys and buttons fly it: forward, back and sideways at 15 mph (holding forward past three seconds builds to 30), Left and Right or a drag to turn. There is no up or down. **Street view** (the same button) or Escape flies you back down to first person where you stood.
 
 **Places.** **Change place** searches places and addresses. Arriving plays the fly-in; any key or tap during the survey lands at once. Tap a building label for its card and an online cross-check; opening a named place's card stamps the passport. Hover or tap the overview circle to enlarge it; it opens OpenStreetMap at the spot.
 
@@ -121,7 +121,7 @@ The audit above drives the desktop layout with the keyboard. A phone is a differ
 
 **Everything is done by touch**: pointer events of type touch on the on-screen buttons and on the picture. The keyboard is never used.
 
-**Four views, 44 checks** (`MOBILE_CHECKS` in `src/audit/scenarios.js`, probes in `src/audit/mobile.js`):
+**Four views, 45 checks** (`MOBILE_CHECKS` in `src/audit/scenarios.js`, probes in `src/audit/mobile.js`):
 
 - **Layout on a phone.** Nothing scrolls sideways; every control is wholly on screen; no two controls overlap; every control takes a 44 px tap; no text under 11 px; the movement pad is in the lower half; at least 45% of the screen is picture and not panels (measured by what a finger would land on across a grid); a building card fits the screen.
 - **Touch play.** A tap lands you; holding the forward button walks; **letting go stops you within half a second** (a stuck control is the worst fault a touch game can have); the turn button turns; a finger dragged across the picture turns the view and opens nothing; a tapped label opens its card; the drone button takes you up and back, and the forward button flies it.
@@ -201,7 +201,7 @@ The unit tests check functions. Most of the faults found in use were not in any 
 
 **What a visit does** (`src/audit/runner.js`), using only what a person can: keys, buttons, and what is on screen. Arrive and land; read the scene; walk forward; turn while standing and walk; look round for streets on offer and take one; open a building card; open the passport; search; fly the drone out and come back; inspect the controls. Two extra instruments: `navigatorDiagnostics()` for state the screen does not show, and `navigatorProbe.picture()`, which samples the 3D view straight after a frame is drawn and reports its contrast, so a blank or washed-out picture is caught.
 
-**The 34 checks** (`src/audit/scenarios.js`) each belong to one view and carry a weight from 1 (polish) to 3 (the app fails its purpose without it). A view's score is the weighted share of its checks that passed, among those that ran. A check whose measurement could not be taken is reported as not measured, never as a failure.
+**The 35 checks** (`src/audit/scenarios.js`) each belong to one view and carry a weight from 1 (polish) to 3 (the app fails its purpose without it). A view's score is the weighted share of its checks that passed, among those that ran. A check whose measurement could not be taken is reported as not measured, never as a failure.
 
 **Beyond faults.** The report has two further sections. *Enhancements the measurements point to*: ten rules that propose an in-scope change where the evidence is there, naming the places it was seen (an unnamed street under you, no landmark to tag from the air, a card with under three facts, following a sidewalk in place of its street, a wait over ten seconds). *Worth weighing, not measurable yet*: eight candidate features (a destination to walk to, a trail, tap a street in drone view, "what am I looking at?", a passport quiz, the living sky, solid buildings, the drone with GPS), each with the check that would show it worked.
 
@@ -249,6 +249,7 @@ An aid to finding your way and to seeing how a place is laid out: a second viewp
 
 - **It is not you.** The drone is a point the camera looks at. Flying it never changes your position; leaving puts you back in first person exactly where you stood, facing as you were. A "You are here" marker stays on your spot.
 - **Level flight, 15 mph.** 6.7 m/s forward, back or sideways, turning at the ground's rate. No climbing or diving: the height is set for you, 130 m or 40 m above the general skyline nearby (the height 85% of buildings stand under), to 260 m, eased as the skyline changes. The view looks about 39 degrees down (50 until v0.1.86).
+- **It speeds up when you hold forward (v0.1.100).** For the first three seconds it flies at 15 mph. Keep holding and over the next five it gathers speed smoothly to 30 mph, twice its starting speed, and stays there. Letting go, flying backward or flying only sideways returns it to 15 mph; turning while flying forward does not. Both audits check it: the starting speed, the top speed, and by touch that it is back at its starting speed after letting go.
 - **It flies round what is taller.** A lone tower does not lift the drone over itself. Any building that reaches within 15 m of the drone's height is an obstacle: the camera keeps 14 m from its outline, and where it is blocked it slides along the outline, keeping to the side it first took, until it is past (`avoid`, `droneFly`).
 - **Going up.** Pressing the button climbs straight up from your own eyes in 2.4 s to look ahead from above your spot. If a building is in the way of the climb (you are inside one, or against a wall) the climb leans just clear of it. Straight after the climb you are below the picture, so the marker waits at the edge on your side ("You are this way").
 - **Coming back.** Leaving holds above your spot, facing as the drone did, until the buildings around you are loaded again, then makes the same building-checked descent as an arrival in 2.6 s, landing you where you stood. With reduced motion both are a cut.

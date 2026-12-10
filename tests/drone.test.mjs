@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DRONE, streetSpots, droneStep, droneHeight, droneWant, skylineNear, avoid, droneFly, droneEye, droneFocus, riseView, streetTags, landmarkTags, screenAngle, separate} from '../src/drone.js';
+import {DRONE, streetSpots, droneSpeed, droneStep, droneHeight, droneWant, skylineNear, avoid, droneFly, droneEye, droneFocus, riseView, streetTags, landmarkTags, screenAngle, separate} from '../src/drone.js';
 
 test('the drone flies level at 15 mph and turns as on the ground', () => {
   let d = {x: 0, y: 0, heading: 90, height: 130};
@@ -73,4 +73,18 @@ test('landmark tags: landmarks first, a few other names, never addresses, food p
 test('a street tag is turned to lie along its street but never upside down; overlapping tags give way', () => {
   assert.equal(screenAngle({x: 0, y: 0}, {x: 10, y: 0}), 0); assert.equal(Math.round(screenAngle({x: 0, y: 0}, {x: -10, y: -10})), 45); assert.equal(Math.round(screenAngle({x: 0, y: 0}, {x: 0, y: -10})), 90); assert.equal(Math.round(screenAngle({x: 0, y: 0}, {x: -10, y: 1})), -6);
   assert.deepEqual(separate([{x: 0, y: 0, w: 100, h: 20}, {x: 50, y: 5, w: 100, h: 20}, {x: 0, y: 40, w: 100, h: 20}, {x: 300, y: 0, w: 100, h: 20}]), [0, 2, 3]);
+});
+
+test('v0.1.100: holding forward for three seconds speeds the drone up, smoothly, to twice its starting speed', () => {
+  assert.equal(droneSpeed(0), 6.7); assert.equal(droneSpeed(3), 6.7, 'nothing for the first three seconds'); assert.ok(Math.abs(droneSpeed(8) - 13.4) < 1e-9, 'twice the speed five seconds later'); assert.equal(droneSpeed(60), 13.4, 'and no faster');
+  let last = 6.7; for (let h = 3; h <= 8; h += .1) {const v = droneSpeed(h); assert.ok(v >= last - 1e-9 && v - last < .35, 'rises without a jump'); last = v;}
+  assert.ok(droneSpeed(3.5) - 6.7 < .25, 'a gentle start');
+  // Flown: 3 s at the starting speed, then gathering.
+  let d = {x: 0, y: 0, heading: 0, height: 130}; const dt = 1 / 60; for (let i = 0; i < 180; i++) d = droneStep(d, {f: 1, dt});
+  assert.ok(Math.abs(d.y - 20.1) < .05, `20.1 m in the first three seconds (${d.y.toFixed(2)})`); assert.ok(Math.abs(d.speed - 6.7) < .01);
+  for (let i = 0; i < 360; i++) d = droneStep(d, {f: 1, dt}); assert.ok(Math.abs(d.speed - 13.4) < .01, `at top speed after nine seconds (${d.speed.toFixed(2)})`);
+  // Letting go, flying backward or only sideways resets it; turning while flying forward does not.
+  assert.equal(droneStep(d, {f: 0, dt}).held, 0); assert.equal(droneStep(d, {f: -1, dt}).held, 0); assert.equal(droneStep(d, {s: 1, dt}).held, 0); assert.ok(droneStep(d, {f: 1, turn: 1, dt}).held > 9);
+  const again = droneStep(droneStep(d, {f: 0, dt}), {f: 1, dt}); assert.ok(Math.abs(again.speed - 6.7) < .01, 'back to the starting speed after letting go');
+  assert.equal(droneStep(d, {f: 0, s: 0, dt}).speed, 0, 'no speed when nothing is held');
 });

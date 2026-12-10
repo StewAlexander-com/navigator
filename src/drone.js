@@ -3,7 +3,10 @@
 // puts you back in first person exactly where you stood. It flies level (there is no up or down), at a fixed speed.
 // Everything here is pure; main.js owns the camera, the buttons and the tags' DOM.
 export const DRONE = Object.freeze({
-  speed: 6.7,        // m/s: 15 mph
+  speed: 6.7,        // m/s: 15 mph, the speed it starts at
+  hold: 3,           // seconds forward is held before it begins to speed up
+  ramp: 5,           // seconds it then takes to reach its top speed
+  top: 2,            // top speed, as a multiple of the starting speed: 30 mph
   turn: 65,          // degrees a second while a turn key is held, as on the ground
   height: 130,       // metres above the ground, at least; higher where buildings are tall (see droneWant)
   clearance: 40,     // metres above the general skyline nearby (the height 85% of buildings are under)
@@ -25,10 +28,19 @@ export const DRONE = Object.freeze({
   names: 4           // other named buildings, when there is room
 });
 const RANK = {motorway: 0, trunk: 0, primary: 1, secondary: 2, tertiary: 3, unclassified: 4, residential: 4, living_street: 5, pedestrian: 5, service: 7};
-// One step of level flight. `f` forward/back and `s` right/left are -1..1; `turn` is -1, 0 or 1.
+// SPEEDING UP (v0.1.100), as walking does: hold forward for `hold` seconds and the drone gathers speed, smoothly, to
+// `top` times its starting speed over the next `ramp` seconds. Letting go of forward, or flying backward or only
+// sideways, returns it to the starting speed. `held` is how long forward has been held, in seconds.
+export function droneSpeed(held = 0) {
+  const t = Math.max(0, Math.min(1, (held - DRONE.hold) / DRONE.ramp)), ease = t * t * (3 - 2 * t);
+  return DRONE.speed * (1 + (DRONE.top - 1) * ease);
+}
+// One step of level flight. `f` forward/back and `s` right/left are -1..1; `turn` is -1, 0 or 1. The step keeps count
+// of how long forward has been held (`held`) and flies at the speed that gives.
 export function droneStep(d, {f = 0, s = 0, turn = 0, dt = 0} = {}) {
+  const held = f > 0 ? (d.held || 0) + dt : 0, speed = droneSpeed(held);
   const heading = (((d.heading + turn * DRONE.turn * dt) % 360) + 360) % 360, h = heading * Math.PI / 180, n = Math.hypot(f, s), k = n > 1 ? 1 / n : 1;
-  return {...d, heading, x: d.x + (Math.sin(h) * f + Math.cos(h) * s) * k * DRONE.speed * dt, y: d.y + (Math.cos(h) * f - Math.sin(h) * s) * k * DRONE.speed * dt};
+  return {...d, heading, held, speed: n ? speed : 0, x: d.x + (Math.sin(h) * f + Math.cos(h) * s) * k * speed * dt, y: d.y + (Math.cos(h) * f - Math.sin(h) * s) * k * speed * dt};
 }
 // How high to fly: clear of the tallest building within reach, eased so the picture does not jump.
 export const droneWant = skyline => Math.min(DRONE.ceiling, Math.max(DRONE.height, (skyline || 0) + DRONE.clearance));

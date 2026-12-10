@@ -139,3 +139,6 @@ body.droning #drone-where:not([hidden]){display:flex}#drone-where-arrow{font-sty
  #street-kind,#street-next,#cardinal{font-size:11px}#heading-source{font-size:11px;letter-spacing:0}
  .building-pill small,.pill-text small{font-size:11px}
 }
+
+/* v0.1.93, mobile audit second run: remaining small text and one small control on a phone */
+@media(max-width:700px){#area-eyebrow,#data-state,#discovery,#position-label{font-size:11px}#stats-toggle{min-height:44px}#arrival-card{max-width:78vw}}

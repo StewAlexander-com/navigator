@@ -596,7 +596,7 @@ function enterDrone(){worldLayer?.setFocus(()=>drone&&!drone.rise?drone:null);
  $('arrival-name').textContent='Drone view';$('arrival-facts').textContent='You have not moved. Fly with the arrows; drag to turn.';
  busy=true;worker.postMessage({type:'rebuild',aerial:true,id:++requestId,x:drone.x,y:drone.y,heading:drone.heading});camera();start();}
 function leaveDrone(rebuild=true){
- if(!drone)return;const was=drone;drone=null;keys.clear();document.body.classList.remove('droning','drone-hint');$('drone-label').textContent='Drone view';$('drone-icon').textContent='⇧';$('drone').setAttribute('aria-label','Drone view');$('drone').setAttribute('aria-pressed','false');
+ if(!drone)return;const was=drone;drone=null;keys.clear();document.body.classList.remove('droning','drone-hint');$('arrival-card').style.bottom='';$('drone-label').textContent='Drone view';$('drone-icon').textContent='⇧';$('drone').setAttribute('aria-label','Drone view');$('drone').setAttribute('aria-pressed','false');
  for(const el of droneTags.pool.values())el.remove();droneTags.pool.clear();$('drone-you').hidden=true;$('drone-where').hidden=true;
  if(!rebuild)return;
  // A short fly-in back to where you stand: hold above your spot, facing as the drone did, until the buildings
@@ -624,14 +624,17 @@ function placeDrone(project){
  const mark=$('drone-you');let you=project(player.x,player.y,(player.z||0)+2);
  // Off the picture (straight after the climb you are below the camera): the marker waits at the edge, on your side.
  const off=!you.visible||you.x<40||you.x>innerWidth-40||you.y<90||you.y>innerHeight-200;
- if(off){const h0=drone.heading*Math.PI/180,dx0=player.x-drone.x,dy0=player.y-drone.y,r=dx0*Math.cos(h0)-dy0*Math.sin(h0),f=dx0*Math.sin(h0)+dy0*Math.cos(h0),l=Math.hypot(r,f)||1;you={x:Math.min(innerWidth-90,Math.max(90,innerWidth/2+r/l*innerWidth*.42)),y:Math.min(innerHeight-262,Math.max(110,innerHeight/2-f/l*innerHeight*.42))};}
+ if(off){const h0=drone.heading*Math.PI/180,dx0=player.x-drone.x,dy0=player.y-drone.y,r=dx0*Math.cos(h0)-dy0*Math.sin(h0),f=dx0*Math.sin(h0)+dy0*Math.cos(h0),l=Math.hypot(r,f)||1;you={x:Math.min(innerWidth-90,Math.max(90,innerWidth/2+r/l*innerWidth*.42)),y:Math.min((document.querySelector('.controls')?.getBoundingClientRect().top||innerHeight-200)-96,Math.max(110,innerHeight/2-f/l*innerHeight*.42))};}
  // v0.1.89: where you are, from the drone's point of view. A pulsing diamond sits on your spot (or waits at the edge
  // of the picture on your side, with an arrow), and a line under the picture always says how far you are from the
  // middle of the view and which way, so you can find yourself however far the drone has gone.
  const h=drone.heading*Math.PI/180,dx=player.x-drone.x,dy=player.y-drone.y,right=dx*Math.cos(h)-dy*Math.sin(h),ahead=dx*Math.sin(h)+dy*Math.cos(h),far=Math.hypot(dx,dy),turn=Math.atan2(right,ahead)*180/Math.PI;
  const side=Math.abs(turn)<25?'ahead':Math.abs(turn)>155?'behind':`${Math.abs(turn)<65?'ahead ':Math.abs(turn)>115?'behind ':''}${turn>0?'right':'left'}`;
  mark.hidden=!!drone.rise;mark.classList.toggle('edge',off);mark.lastChild.textContent=off?`You · ${formatDistance(far)}`:'You are here';mark.children[1].style.rotate=(turn-90).toFixed(0)+'deg';mark.style.left=you.x+'px';mark.style.top=you.y+'px';boxes.push({x:you.x,y:you.y-18,w:130,h:60});items.push(null);
- const where=$('drone-where');where.hidden=!!drone.rise;$('drone-where-text').textContent=far<12?'You are at the middle of this view':`You are ${formatDistance(far)} ${side}`;$('drone-where-arrow').style.rotate=(turn-90).toFixed(0)+'deg';$('drone-where-arrow').hidden=far<12;
+ // Keep the line, the hint card and the edge diamond above the controls, wherever this screen puts them (v0.1.93:
+ // on a phone they lay across the movement pad).
+ const padTop=Math.min(...[$('road-cache-status'),document.querySelector('.controls'),document.querySelector('.view-actions')].map(e=>{const r=e?.getBoundingClientRect();return r&&r.height?r.top:innerHeight;}));
+ const where=$('drone-where');where.hidden=!!drone.rise;where.style.bottom=Math.round(innerHeight-padTop+8)+'px';$('arrival-card').style.bottom=document.body.classList.contains('drone-hint')?Math.round(innerHeight-padTop+52)+'px':'';$('drone-where-text').textContent=far<12?'You are at the middle of this view':`You are ${formatDistance(far)} ${side}`;$('drone-where-arrow').style.rotate=(turn-90).toFixed(0)+'deg';$('drone-where-arrow').hidden=far<12;
  for(const m of droneTags.marks){const a=project(m.x,m.y,m.z);if(!a.visible)continue;const e=el('m:'+m.id,'drone-mark'+(m.major?' major':''),`<b></b><span></span>`);e.firstChild.textContent=m.name;e.lastChild.textContent=m.sub;
   boxes.push({x:a.x,y:a.y,w:e.offsetWidth||150,h:e.offsetHeight||34});items.push({e,x:a.x,y:a.y,rot:0});}
  // Of the places offered along each street, the ones in the picture and clear of the panels, three a street at most

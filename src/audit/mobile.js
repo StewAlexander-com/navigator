@@ -1,0 +1,82 @@
+// The mobile audit's probes (see MOBILE_CHECKS in scenarios.js). Everything is done by touch: pointer events of
+// type "touch" on the on-screen controls and the picture, never the keyboard.
+import {PHONE} from './scenarios.js';
+export function mobileProbes({wait, until, D, $, text, settle, tap, errors}) {
+  const touch = (type, x, y) => new PointerEvent(type, {bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, pointerType: 'touch', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y});
+  const mid = el => {const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];};
+  const press = el => el.dispatchEvent(touch('pointerdown', ...mid(el)));
+  const release = el => {el.dispatchEvent(touch('pointerup', ...mid(el))); el.dispatchEvent(new Event('lostpointercapture'));};
+  const fingerTap = el => {press(el); el.dispatchEvent(touch('pointerup', ...mid(el))); el.dispatchEvent(new Event('lostpointercapture')); el.click();};
+  const pad = code => document.querySelector(`[data-key="${code}"]`);
+  const forward = () => pad('KeyW') || pad('ArrowUp'), turnRight = () => pad('ArrowRight') || pad('KeyE');
+  const visible = el => {const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > .05 && !el.closest('dialog:not([open])') && !el.closest('#audit-banner');};
+  const label = el => (el.getAttribute('aria-label') || el.textContent || el.title || el.id || el.className || '').trim().replace(/\s+/g, ' ').slice(0, 22) || '(unnamed)';
+  const turnBy = (a, b) => ((b - a + 540) % 360) - 180;
+  // Frame times over a stretch, from the page's own animation frames.
+  const frames = async ms => {const t = []; let on = true, last = 0; const tick = now => {if (last) t.push(now - last); last = now; if (on) requestAnimationFrame(tick);}; requestAnimationFrame(tick); await wait(ms); on = false; const s = t.slice().sort((a, b) => a - b); return t.length ? {fps: 1000 / s[Math.floor(s.length / 2)], longShare: t.filter(x => x > 50).length / t.length, worst: s[s.length - 1], count: t.length} : null;};
+  // Brightness of the picture on successive frames: [means].
+  const brightness = async (ms, gap = 0) => {const out = [], t0 = performance.now(); while (performance.now() - t0 < ms) {const p = await window.navigatorProbe?.picture(); if (p) out.push(p.mean); if (gap) await wait(gap);} return out;};
+  // How often each building label turns on or off while `during` runs.
+  const watchLabels = async during => {const counts = new Map(), box = $('building-pills'), was = new WeakMap(); for (const el of box.children) was.set(el, el.classList.contains('on'));
+    const seen = new MutationObserver(list => {for (const r of list) {const el = r.target; if (!el.classList?.contains('building-pill')) continue; const on = el.classList.contains('on'); if (was.get(el) !== on) {was.set(el, on); counts.set(el, (counts.get(el) || 0) + 1);}}});
+    seen.observe(box, {attributes: true, attributeFilter: ['class'], subtree: true}); try {await during();} finally {seen.disconnect();} const v = [...counts.values()]; return {total: v.reduce((a, b) => a + b, 0), busiest: v.length ? Math.max(...v) : 0};};
+  let shift = 0; try {new PerformanceObserver(list => {for (const e of list.getEntries()) if (!e.hadRecentInput) shift += e.value;}).observe({type: 'layout-shift', buffered: true});} catch {shift = null;}
+  return [
+    ['Arriving', async m => {
+      m.viewport = [innerWidth, innerHeight];
+      const survey = await until(() => D().arrival?.phase === 'survey', 70000); m.readyMs = performance.now(); if (!survey) {if (!D().ready) throw new Error('never ready'); m.tapLanded = undefined; return;}
+      await wait(1200); tap(); m.tapLanded = !!await until(() => !D().arrival, 12000); await wait(900);
+    }],
+    ['Measuring the layout', async m => {
+      const el = document.scrollingElement || document.documentElement; m.overflowX = Math.max(0, el.scrollWidth - innerWidth);
+      const controls = [...document.querySelectorAll('button, a[href], [role="button"]')].filter(visible), rect = b => b.getBoundingClientRect();
+      m.controls = controls.length; m.offscreen = controls.filter(b => {const r = rect(b); return r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1;}).map(label);
+      const hit = b => {const r = rect(b), a = getComputedStyle(b, '::after'), grow = a.content !== 'none' && a.position === 'absolute' ? Math.max(0, -(parseFloat(a.top) || 0)) : 0; return Math.min(r.width, r.height) + 2 * grow;};
+      m.smallTaps = controls.filter(b => hit(b) < PHONE.tap).map(b => `${label(b)} (${Math.round(hit(b))})`);
+      const over = []; for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {const a = controls[i], b = controls[j]; if (a.contains(b) || b.contains(a)) continue; const p = rect(a), q = rect(b), w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top); if (w > 3 && h > 3) over.push(`${label(a)} / ${label(b)}`);} m.overlaps = over;
+      const tiny = []; for (const e of document.querySelectorAll('body *')) {if (!visible(e) || e.closest('#audit-banner') || ![...e.childNodes].some(c => c.nodeType === 3 && c.textContent.trim().length > 1)) continue; const size = parseFloat(getComputedStyle(e).fontSize); if (size < 11) tiny.push(`${label(e)} (${size.toFixed(1)})`);} m.tinyText = [...new Set(tiny)];
+      const f = forward(); if (f) m.padCentre = mid(f)[1] / innerHeight;
+      // How much of the screen is picture: sample a grid and see what a finger would land on.
+      let pic = 0, all = 0; for (let y = .04; y < 1; y += .048) for (let x = .06; x < 1; x += .11) {all++; const e = document.elementFromPoint(x * innerWidth, y * innerHeight); if (e && (e.id === 'map' || e.tagName === 'CANVAS' || e.closest('#map'))) pic++;} m.pictureShare = pic / all;
+    }],
+    ['Standing still', async m => {
+      const t0 = performance.now(), street = text('street-name'); let changes = 0, was = street;
+      const place = () => [...document.querySelectorAll('.building-pill.on, #street-pill:not([hidden])')].map(e => {const r = e.getBoundingClientRect(); return [e, r.left, r.top];});
+      const before = place(), lit = [];
+      const labels = await watchLabels(async () => {for (let i = 0; i < 16; i++) {const p = await window.navigatorProbe?.picture(); if (p) lit.push(p.mean); await wait(220); const now = text('street-name'); if (now !== was) {changes++; was = now;}}});
+      const after = new Map(place().map(([e, x, y]) => [e, [x, y]])); let jitter = 0; for (const [e, x, y] of before) {const q = after.get(e); if (q) jitter = Math.max(jitter, Math.hypot(q[0] - x, q[1] - y));}
+      m.stillSeconds = (performance.now() - t0) / 1000; m.stillToggles = labels.total; m.stillJitter = jitter; m.stillStreetChanges = changes; if (lit.length > 3) m.stillFlicker = Math.max(...lit) - Math.min(...lit);
+    }],
+    ['Walking by touch', async m => {
+      const f = forward(); if (!f) throw new Error('no forward button on screen');
+      const a = D().player, t0 = performance.now(); press(f);
+      const moved = await until(() => {const p = D().player; return Math.hypot(p.x - a.x, p.y - a.y) > .02;}, 1500, 8); m.latencyMs = moved ? performance.now() - t0 : Infinity;
+      const fr = await frames(5000); if (D().follow.asking) settle(); const b = D().player; m.holdSeconds = (performance.now() - t0) / 1000; m.holdMetres = Math.hypot(b.x - a.x, b.y - a.y);
+      release(f); await wait(120); const c = D().player; await wait(600); const d = D().player; m.driftMetres = Math.hypot(d.x - c.x, d.y - c.y);
+      if (fr) {m.walkFps = fr.fps; m.longShare = fr.longShare; m.worstMs = fr.worst;} settle(); await wait(300);
+    }],
+    ['Walking: labels and popping', async m => {
+      const f = forward(), t0 = performance.now(); let lit = []; press(f);
+      const labels = await watchLabels(async () => {lit = await brightness(6000, 60);}); release(f); settle(); m.walkThrash = labels.busiest; m.walkThrashSeconds = (performance.now() - t0) / 1000;
+      let pop = 0; for (let i = 1; i < lit.length; i++) pop = Math.max(pop, Math.abs(lit[i] - lit[i - 1])); if (lit.length > 5) m.walkPop = pop; await wait(400);
+    }],
+    ['Turning by touch', async m => {
+      const r = turnRight(); if (r) {const h0 = D().player.heading; press(r); await wait(700); release(r); await wait(200); m.turnDegrees = Math.abs(turnBy(h0, D().player.heading));}
+      const map = $('map'), box = map.getBoundingClientRect(), y = box.top + box.height * .45, x0 = box.left + box.width * .3, h1 = D().player.heading;
+      map.dispatchEvent(touch('pointerdown', x0, y)); for (let i = 1; i <= 12; i++) {map.dispatchEvent(touch('pointermove', x0 + i * 10, y)); await wait(16);} map.dispatchEvent(touch('pointerup', x0 + 120, y)); map.dispatchEvent(new Event('lostpointercapture')); await wait(250);
+      m.dragDegrees = Math.abs(turnBy(h1, D().player.heading)); m.dragOpened = !!document.querySelector('dialog[open]'); for (const d of document.querySelectorAll('dialog[open]')) d.close(); await wait(200);
+    }],
+    ['Tapping a label', async m => {
+      const b = await until(() => document.querySelector('.building-pill.on button'), 2500); if (!b) {m.cardOpened = D().labels?.pills?.some(p => p.state === 'shown') ? false : undefined; return;}
+      fingerTap(b); const open = await until(() => $('building-dialog').open, 2500); m.cardOpened = !!open; if (!open) return; await wait(1200);
+      const r = $('building-dialog').getBoundingClientRect(); m.cardTitle = text('building-title'); m.cardFits = r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; m.cardNote = `${Math.round(r.width)} by ${Math.round(r.height)} on ${innerWidth} by ${innerHeight}`; $('building-close').click(); await wait(300);
+    }],
+    ['Flying the drone by touch', async m => {
+      const b = $('drone'); if (!b || !visible(b)) {m.droneOpened = false; m.droneClosed = false; return;}
+      fingerTap(b); m.droneOpened = !!await until(() => D().drone && !D().drone.rising, 8000, 100); if (!m.droneOpened) {m.droneClosed = false; return;}
+      await wait(800); const a = D().drone, f = forward(); press(f); const fr = await frames(4000); release(f); const z = D().drone; m.droneMetres = Math.hypot(z.x - a.x, z.y - a.y); if (fr) m.droneFps = fr.fps;
+      await wait(300); fingerTap($('drone')); m.droneClosed = !!await until(() => !D().drone && !D().arrival, 12000, 100); await wait(400);
+    }],
+    ['Finishing', async m => {m.layoutShift = shift === null ? undefined : shift; m.errors = errors.slice(0, 8); m.version = (document.documentElement.innerHTML.match(/0\.1\.\d+/) || [])[0];}]
+  ];
+}

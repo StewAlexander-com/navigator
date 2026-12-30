@@ -1,6 +1,6 @@
 {
   "name": "navigator",
-  "version": "0.1.100",
+  "version": "0.1.101",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,6 +21,7 @@
     "test:road-cache": "node scripts/road-cache-check.mjs",
     "sim:drive": "node scripts/drive-sim.mjs",
     "test:building-styles": "node scripts/building-styles-check.mjs",
+    "test:terrain": "node scripts/terrain-check.mjs",
     "check:addresses": "node scripts/address-check.mjs"
   },
   "dependencies": {

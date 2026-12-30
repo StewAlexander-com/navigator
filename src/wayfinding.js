@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {PIN_COLORS, SIGN, signName, signScale, signZ} from './wayfinding-data.js';
+import {TERRAIN_VERTEX} from './terrain.js';
 // Signposts and street-level pins drawn from the Blender assets in public/models/wayfinding.glb (scripts/blender/wayfinding.py).
 // Three draw calls while anything is shown: pins (instanced), sign poles (instanced), and every blade in one merged
 // mesh textured from a single canvas atlas of street names. Nothing animates, so the render loop still idles.
@@ -8,35 +9,35 @@ import {PIN_COLORS, SIGN, signName, signScale, signZ} from './wayfinding-data.js
 // turn oblique blades toward the eye and grow distant signposts (SIGN in wayfinding-data.js), so names stay readable.
 export const WAYFINDING = Object.freeze({beacons: 2, signs: 3, signScale: 1.25, bladeHeights: [3.38, 2.92], atlasRows: 6, rowPx: 172, drawCalls: 3});
 const SUN = 'normalize(vec3(-.65,-.35,.48))';
-const beaconMaterial = () => new THREE.ShaderMaterial({
-  vertexShader: `attribute float part;varying vec3 vN;varying vec3 vC;varying float vPart;
+const beaconMaterial = land => new THREE.ShaderMaterial({uniforms: {...land},
+  vertexShader: `${TERRAIN_VERTEX}attribute float part;varying vec3 vN;varying vec3 vC;varying float vPart;
 void main(){vec3 base=instanceMatrix[3].xyz;float s=length(instanceMatrix[0].xyz);vec3 w;
  if(part<.25)w=vec3(base.xy+position.xy*(.9+s*.35),.06);else w=base+position*s;
- vN=normal;vC=instanceColor;vPart=part;gl_Position=projectionMatrix*modelViewMatrix*vec4(w,1.);}`,
+ w.z+=terrainZ(base.xy);vN=normal;vC=instanceColor;vPart=part;gl_Position=projectionMatrix*modelViewMatrix*vec4(w,1.);}`,
   fragmentShader: `precision highp float;varying vec3 vN;varying vec3 vC;varying float vPart;
 void main(){vec3 n=normalize(vN);float l=max(dot(n,${SUN}),0.);vec3 c=vC*(.66+.48*l)+vec3(.10)*pow(1.-abs(n.z),2.);
  if(vPart>.25&&vPart<.75)c=mix(vC,vec3(1.),.6);else if(vPart<.25)c=mix(vC,vec3(1.),.3);gl_FragColor=vec4(c,1.);}`
 });
 const f = x => x.toFixed(4);
-const signUniforms = eye => ({eye: {value: eye}});
+const signUniforms = (eye, land) => ({eye: {value: eye}, ...land});
 // Distance growth shared by posts and blades (signScale and signZ in wayfinding-data.js).
 const GROW = `uniform vec2 eye;float signScale(vec2 at){return clamp(distance(at,eye)/${f(SIGN.readDistance)},1.,${f(SIGN.grow)});}
 float signZ(float z,float k){return z<${f(SIGN.collar)}?z*(${f(SIGN.eye)}+${f(SIGN.collar - SIGN.eye)}*k)/${f(SIGN.collar)}:${f(SIGN.eye)}+(z-${f(SIGN.eye)})*k;}`;
-const postMaterial = eye => new THREE.ShaderMaterial({uniforms: signUniforms(eye),
-  vertexShader: `${GROW}attribute float part;varying vec3 vN;varying float vPart;
+const postMaterial = (eye, land) => new THREE.ShaderMaterial({uniforms: signUniforms(eye, land),
+  vertexShader: `${TERRAIN_VERTEX}${GROW}attribute float part;varying vec3 vN;varying float vPart;
 void main(){vN=mat3(instanceMatrix)*normal;vPart=part;vec4 w=instanceMatrix*vec4(position,1.);vec2 foot=instanceMatrix[3].xy;
- float k=signScale(foot);w.xy=foot+(w.xy-foot)*k;w.z=signZ(w.z,k);gl_Position=projectionMatrix*modelViewMatrix*w;}`,
+ float k=signScale(foot);w.xy=foot+(w.xy-foot)*k;w.z=signZ(w.z,k)+terrainZ(foot);gl_Position=projectionMatrix*modelViewMatrix*w;}`,
   fragmentShader: `precision highp float;varying vec3 vN;varying float vPart;
 void main(){vec3 n=normalize(vN);float l=max(dot(n,${SUN}),0.);vec3 c=vPart<.75?vec3(.45,.95,.95):vec3(.16,.26,.30)*(.7+.6*l);gl_FragColor=vec4(c,1.);}`
 });
 // Blade vertices are blade-local (pole axis at the origin); `pivot` is the signpost foot plus the blade height and `yaw`
 // the street direction. Same turn as bladeYaw() in wayfinding-data.js.
-const bladeMaterial = (map, eye) => new THREE.ShaderMaterial({uniforms: {map: {value: map}, ...signUniforms(eye)},
-  vertexShader: `${GROW}attribute vec3 pivot;attribute float yaw;varying vec2 vUv;varying vec3 vN;const float PI=3.14159265;
+const bladeMaterial = (map, eye, land) => new THREE.ShaderMaterial({uniforms: {map: {value: map}, ...signUniforms(eye, land)},
+  vertexShader: `${TERRAIN_VERTEX}${GROW}attribute vec3 pivot;attribute float yaw;varying vec2 vUv;varying vec3 vN;const float PI=3.14159265;
 void main(){vec2 to=eye-pivot.xy;float th=mod(atan(to.y,to.x)-yaw,PI)-PI*.5;
  float r=yaw+th*smoothstep(${f(SIGN.turnFrom * Math.PI / 180)},PI*.5,abs(th)),c=cos(r),s=sin(r),k=signScale(pivot.xy);
  vec3 p=position*k;p.xy=vec2(c*p.x-s*p.y,s*p.x+c*p.y);vN=vec3(c*normal.x-s*normal.y,s*normal.x+c*normal.y,normal.z);
- vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(vec3(pivot.xy,signZ(pivot.z,k))+p,1.);}`,
+ vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(vec3(pivot.xy,signZ(pivot.z,k)+terrainZ(pivot.xy))+p,1.);}`,
   fragmentShader: `precision highp float;uniform sampler2D map;varying vec2 vUv;varying vec3 vN;
 void main(){float l=max(dot(normalize(vN),${SUN}),0.);gl_FragColor=vec4(texture2D(map,vUv).rgb*(.88+.18*l),1.);}`
 });
@@ -46,7 +47,8 @@ function prepare(mesh) {
   for (let i = 0; i < n; i++) part[i] = c ? c.getX(i) : 1;
   g.setAttribute('part', new THREE.BufferAttribute(part, 1)); g.deleteAttribute('color'); return g;
 }
-export function createWayfinding(scene, repaint, eye) {
+// `land` is the terrain's shared uniforms (terrain.js): beacons and signposts stand on the land, as everything does.
+export function createWayfinding(scene, repaint, eye, land = {}) {
   let beacons = null, posts = null, blades = null, blade = null, atlasKey = '', shown = [], pending = {beacons: [], signs: []};
   const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = WAYFINDING.rowPx * WAYFINDING.atlasRows;
   const atlas = new THREE.CanvasTexture(canvas); atlas.anisotropy = 8;
@@ -54,10 +56,10 @@ export function createWayfinding(scene, repaint, eye) {
     const get = name => {let m = null; gltf.scene.traverse(o => {if (o.isMesh && (o.name === name || o.parent?.name === name)) m ??= o;}); return m && prepare(m);};
     const beacon = get('Beacon'), post = get('Signpost'); blade = get('Blade')?.toNonIndexed();
     if (!beacon || !post || !blade) throw new Error('Wayfinding model incomplete.');
-    beacons = new THREE.InstancedMesh(beacon, beaconMaterial(), WAYFINDING.beacons);
+    beacons = new THREE.InstancedMesh(beacon, beaconMaterial(land), WAYFINDING.beacons);
     for (let i = 0; i < WAYFINDING.beacons; i++) beacons.setColorAt(i, new THREE.Color(1, 1, 1));
-    posts = new THREE.InstancedMesh(post, postMaterial(eye), WAYFINDING.signs);
-    blades = new THREE.Mesh(new THREE.BufferGeometry(), bladeMaterial(atlas, eye));
+    posts = new THREE.InstancedMesh(post, postMaterial(eye, land), WAYFINDING.signs);
+    blades = new THREE.Mesh(new THREE.BufferGeometry(), bladeMaterial(atlas, eye, land));
     beacons.count = posts.count = 0; blades.visible = false;
     for (const o of [beacons, posts, blades]) {o.frustumCulled = false; scene.add(o);}
     blades.renderOrder = 2;

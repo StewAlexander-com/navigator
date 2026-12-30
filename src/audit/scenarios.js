@@ -63,6 +63,9 @@ export const CHECKS = Object.freeze([
   {id: 'drone-you', view: 'navigation', weight: 2, asks: 'Drone view shows where you are', needs: ['droneYou'], test: m => ok(m.droneYou, m.droneYou ? 'marked' : 'no marker')},
   {id: 'drone-where', view: 'navigation', weight: 2, asks: 'Drone view says how far away you are and which way', needs: ['droneWhere'], test: m => ok(/\d/.test(m.droneWhere) && /(ahead|behind|left|right|middle)/.test(m.droneWhere), m.droneWhere || 'nothing')},
   {id: 'drone-still', view: 'navigation', weight: 3, asks: 'Flying the drone does not move you', needs: ['droneMovedYou'], test: m => ok(m.droneMovedYou < .5, n(m.droneMovedYou, 2) + ' m')},
+  // ---- the lie of the land (v0.1.101)
+  {id: 'land-heights', view: 'education', weight: 2, asks: 'The drone view has the land\'s heights, and a second source confirms them', needs: ['landVerdict'], test: m => ok(m.landVerdict === 'confirmed', `${m.landSource || 'no source'}, ${m.landVerdict}`)},
+  {id: 'land-street-flat', view: 'play', weight: 2, asks: 'Back on the street the ground near you is flat', needs: ['landStreetLift'], test: m => ok(Math.abs(m.landStreetLift) < .01, n(m.landStreetLift, 2) + ' m')},
   {id: 'drone-back', view: 'play', weight: 2, asks: 'Street view is back within 8 seconds', needs: ['droneBackMs'], test: m => ok(m.droneBackMs <= 8000, n(m.droneBackMs / 1000, 1) + ' s')},
   // ---- the surface
   {id: 'button-names', view: 'experience', weight: 2, asks: 'Every visible button has a name a screen reader can say', needs: ['unnamedButtons'], test: m => ok(m.unnamedButtons === 0, `${m.unnamedButtons} without`)},

@@ -6,7 +6,7 @@ const picture = {mean: 120, spread: 40, distinct: 14};
 // A visit in which everything went right.
 const good = () => ({readyMs: 9000, flyIn: true, descentClear: true, cardFacts: 'CITY · CONTINENTAL · HOUSES: BRICK', pictureStreet: picture, onRoad: true, street: 'Main Street', areaName: 'Ottawa', eyebrow: 'CITY · CONTINENTAL', pills: 3, pillsNamed: 2, miniLabels: 2, signBlades: 2,
   walkMetres: 14, walkSeconds: 6, walkAsked: false, walkOnRoad: true, walkRoadKind: 'residential', fps: 60, omitted: 0, turnKept: true, turnNote: 'kept the turn', offers: 2, offersNamed: 1, pickWorked: true, cardOpened: true, cardRows: 5, cardLink: true, passportOpened: true, passportStamps: 1,
-  searchResults: 3, searchMs: 900, droneUpMs: 2500, pictureDrone: picture, droneSpeed: 6.6, droneTopSpeed: 13.4, droneStreets: 4, droneLandmarks: 2, droneYou: true, droneWhere: 'You are 240 m behind left', droneMovedYou: 0, droneBackMs: 3000, unnamedButtons: 0, smallButtons: 0, errors: []});
+  searchResults: 3, searchMs: 900, droneUpMs: 2500, pictureDrone: picture, droneSpeed: 6.6, droneTopSpeed: 13.4, droneStreets: 4, droneLandmarks: 2, droneYou: true, droneWhere: 'You are 240 m behind left', droneMovedYou: 0, droneBackMs: 3000, landVerdict: 'confirmed', landSource: 'aws', landStreetLift: 0, unnamedButtons: 0, smallButtons: 0, errors: []});
 
 test('the audit covers all four views, every check belongs to one, and ids are unique', () => {
   assert.deepEqual(Object.keys(VIEWS), ['play', 'experience', 'navigation', 'education']);
@@ -27,6 +27,7 @@ test('what was not measured is skipped, never failed', () => {
 });
 test('the faults already met in use would each have been caught', () => {
   const caught = (m, id) => assert.equal(judge({...good(), ...m}).find(r => r.id === id).state, 'fail', id);
+  caught({landVerdict: 'unavailable', landSource: ''}, 'land-heights'); caught({landVerdict: 'single'}, 'land-heights'); caught({landStreetLift: 3.2}, 'land-street-flat');   // v0.1.101: no heights, unchecked heights, a street left tilted
   caught({pictureDrone: {mean: 220, spread: 3, distinct: 2}}, 'drone-picture');        // v0.1.84: washed out away from you
   caught({turnKept: false}, 'turn-kept');                                               // v0.1.79: swung back after a standing turn
   caught({street: '', streetShown: 'Unnamed road'}, 'street-named'); assert.equal(judge({...good(), street: '', streetShown: 'Service road off Lisgar Street'}).find(r => r.id === 'street-named').state, 'pass');                                                 // "Street name unavailable"

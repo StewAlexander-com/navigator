@@ -219,7 +219,7 @@ export function parseWorld(raw, origin = ORIGIN) {
       if (owner) {owner.hasParts = true; (owner.partList ||= []);}
       // A part is drawn in its own stated material (steel, marble, glass…), else as its outline is: v0.1.61.
       const base = owner?.style || buildingStyle(f.properties, {height: h, area: ringArea(pts), heightDefault: !hasHeightTag(f.properties)}), surface = materialSurface(f.properties['building:material'] || f.properties.material);
-      const part = {rings, bounds, height: h, minHeight: min, roof: roofOf(f.properties, h - min), id: f.id, part: true, variant: owner?.variant ?? variantOf(f.id), style: surface ? {...base, surface} : base, frontEdge: -1};
+      const part = {rings, bounds, height: h, minHeight: min, roof: roofOf(f.properties, h - min), id: f.id, part: true, at: owner ? anchorPoint(owner) : undefined, variant: owner?.variant ?? variantOf(f.id), style: surface ? {...base, surface} : base, frontEdge: -1};
       parts.push(part); owner?.partList.push(part);
     }
   }
@@ -268,9 +268,15 @@ export function towerCrown(b) {
   const penthouse = v !== 0 && box.every(p => pointInRing(setback || r, p[0], p[1])) ? box : null;
   return setback || penthouse ? {setback, penthouse} : null;
 }
+// Where a building stands, for the land's height under it: the middle of its outline (its owner's, for a 3D part), in whole metres.
+export const anchorPoint = b => {const o = b.at || b.bounds; return o.length === 2 ? o : [Math.max(-32767, Math.min(32767, Math.round((o[0] + o[2]) / 2))), Math.max(-32767, Math.min(32767, Math.round((o[1] + o[3]) / 2)))];};
 export function buildGeometry(world, x = 0, y = 0, budget = LIMITS, {aerial = false} = {}) {
-  const pos = [], normal = [], uv = [], styles=[], tones=[];let code=0,floor=32,tone=0;
-  function triangle(a,b,c,n,ta=[0,0],tb=[0,0],tc=[0,0]) {pos.push(...a,...b,...c); normal.push(...n,...n,...n); uv.push(...ta,...tb,...tc);styles.push(code,floor,code,floor,code,floor);tones.push(tone,tone,tone);}
+  const pos = [], normal = [], uv = [], styles=[], tones=[], anchors=[];let code=0,floor=32,tone=0,ax=0,ay=0;
+  // v0.1.101: every vertex also carries its building's ANCHOR (the middle of its outline, whole metres). Where the
+  // land's heights are known the whole building is lifted by the height at that one point, so it stands upright on
+  // a slope instead of leaning with it (terrain.js). A building's 3D parts share their owner's anchor.
+  const anchorOf = b => {[ax, ay] = anchorPoint(b);};
+  function triangle(a,b,c,n,ta=[0,0],tb=[0,0],tc=[0,0]) {pos.push(...a,...b,...c); normal.push(...n,...n,...n); uv.push(...ta,...tb,...tc);styles.push(code,floor,code,floor,code,floor);tones.push(tone,tone,tone);anchors.push(ax,ay,ax,ay,ax,ay);}
   // Walls of every ring from z0 to z1 (uv keeps the façade grid continuous with height), then a roof at z1: flat,
   // or a pyramid of `rise` over the ring's centroid.
   function walls(b, rings, z0, z1, front = true) {
@@ -300,7 +306,7 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS, {aerial = fa
   const pool = [...world.buildings, ...(world.parts || []), ...(world.bridges || [])];
   const emit = (a, b2, c, n, k, ta, tb, tc) => {code = k; triangle(a, b2, c, n, ta, tb, tc);};
   // Bridge decks first and outside the building count, so a chunk's building budget is unchanged.
-  for (const p of pool) if (p.bridge && distanceToBox(p.bounds, x, y) <= LIMITS.radius && pos.length / 3 + p.points.length * 90 <= budget.vertices) {floor = Math.min(255, Math.round(p.width * 10)); emitBridge(p, emit);}
+  for (const p of pool) if (p.bridge && distanceToBox(p.bounds, x, y) <= LIMITS.radius && pos.length / 3 + p.points.length * 90 <= budget.vertices) {floor = Math.min(255, Math.round(p.width * 10)); anchorOf(p); emitBridge(p, emit);}
   // Landmark shapes (churches, mosques, temples…) come first, so a chunk's building cap never drops them.
   const candidates = pool.filter(b => !b.bridge && !b.hasParts && distanceToBox(b.bounds,x,y) <= LIMITS.radius).sort((a,b)=>!!b.style?.shape-!!a.style?.shape||distanceToBox(a.bounds,x,y)-distanceToBox(b.bounds,x,y));
   // Tier choice keeps room for the cheapest version of every building still to come: full detail only while the rest
@@ -314,7 +320,7 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS, {aerial = fa
     if (count >= budget.buildings) break;
     const room = budget.vertices - pos.length / 3;
     if (room < DETAIL.box) break;
-    let rings = b.rings;code=b.style?.kind||0;floor=Math.round((b.style?.floorHeight||3.2)*10);tone=b.variant||0;
+    let rings = b.rings;code=b.style?.kind||0;floor=Math.round((b.style?.floorHeight||3.2)*10);tone=b.variant||0;anchorOf(b);
     const base = b.minHeight || 0, top = b.height;
     if (full + reserveFacade > room) {
       // Façade or box: walls and a flat top only, no storefront edge, gable or crown.
@@ -351,7 +357,7 @@ export function buildGeometry(world, x = 0, y = 0, budget = LIMITS, {aerial = fa
     }
     count++;
   }
-  return {position: new Float32Array(pos), normal: new Float32Array(normal), uv: new Float32Array(uv), style:new Uint8Array(styles), tone:new Uint8Array(tones), count, facades, boxes, simplified: facades + boxes, omitted: candidates.length-count};
+  return {position: new Float32Array(pos), normal: new Float32Array(normal), uv: new Float32Array(uv), style:new Uint8Array(styles), tone:new Uint8Array(tones), anchor:new Int16Array(anchors), count, facades, boxes, simplified: facades + boxes, omitted: candidates.length-count};
 }
 // Prototype G far field. Each building becomes a flat-shaded silhouette prism: its outer ring simplified (Visvalingam,
 // dropping corners that enclose less than `tolerance`² m², at most `maxPoints` corners), walls plus a flat roof, no holes,
@@ -369,8 +375,8 @@ export function simplifyRing(ring, tolerance = 1.5, maxPoints = 10) {
   return r;
 }
 export function buildImpostors(world, budget = {vertices: 3000, buildings: Infinity}, {tolerance = 1.5, maxPoints = 10, aerial = false} = {}) {
-  const pos = [], normal = [], uv = [], styles = [], tones = []; let code = 0, tone = 0;
-  const triangle = (a, b, c, n) => {pos.push(...a, ...b, ...c); normal.push(...n, ...n, ...n); uv.push(0,0,0,0,0,0); styles.push(code,32,code,32,code,32); tones.push(tone,tone,tone);};
+  const pos = [], normal = [], uv = [], styles = [], tones = [], anchors = []; let code = 0, tone = 0, ax = 0, ay = 0;
+  const triangle = (a, b, c, n) => {pos.push(...a, ...b, ...c); normal.push(...n, ...n, ...n); uv.push(0,0,0,0,0,0); styles.push(code,32,code,32,code,32); tones.push(tone,tone,tone); anchors.push(ax,ay,ax,ay,ax,ay);};
   let count = 0, fallback = 0;
   // Walls from z0 to z1 and a cap: `roof` triangles, null (triangulate), or 'pyramid' rising `rise` over the centroid.
   function prism(ring, roof, z0, z1, rise = 0) {
@@ -392,7 +398,7 @@ export function buildImpostors(world, budget = {vertices: 3000, buildings: Infin
   for (const b of outlines) {
     reserveBox -= DETAIL.box;
     if (count >= budget.buildings || pos.length / 3 + DETAIL.box > budget.vertices) break;
-    code = b.style?.surface || b.style?.kind || 0; tone = b.variant || 0;
+    code = b.style?.surface || b.style?.kind || 0; tone = b.variant || 0; [ax, ay] = anchorPoint(b);
     if (pos.length / 3 + 2 * DETAIL.box + reserveBox > budget.vertices) {const [a, c, d, e] = b.bounds; prism([[a,c],[d,c],[d,e],[a,e]], [[0,1,2],[0,2,3]], 0, b.height); fallback++; count++; continue;}
     // Spires, domes and minarets are skyline shapes too: shaped buildings keep their massing, at fewer segments.
     if (b.style?.shape && pos.length / 3 + 700 <= budget.vertices && emitShaped(b, emit, 8)) {count++; continue;}
@@ -419,7 +425,7 @@ export function buildImpostors(world, budget = {vertices: 3000, buildings: Infin
     }
     count++;
   }
-  return {position: new Float32Array(pos), normal: new Float32Array(normal), uv: new Float32Array(uv), style: new Uint8Array(styles), tone: new Uint8Array(tones), count, fallback, omitted: outlines.length - count};
+  return {position: new Float32Array(pos), normal: new Float32Array(normal), uv: new Float32Array(uv), style: new Uint8Array(styles), tone: new Uint8Array(tones), anchor: new Int16Array(anchors), count, fallback, omitted: outlines.length - count};
 }
 // Ground surfaces and trees from the same OSM response (v0.1.19; every green cover since v0.1.36). Surface codes,
 // shared with the road shader: 1 grass/park/garden/pitch/meadow, 2 wood/forest, 3 water (lakes, riverbanks, and rivers,

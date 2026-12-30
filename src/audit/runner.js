@@ -81,7 +81,9 @@ const PROBES = [
     // The first 2.5 s for its starting speed (it does not speed up before 3 s), then on to 9 s for its top speed.
     await wait(1200); const a = D().drone, t1 = performance.now(); key('keydown', 'ArrowUp'); await wait(2500); const mid = D().drone, tm = performance.now(); m.droneSpeed = Math.hypot(mid.x - a.x, mid.y - a.y) / ((tm - t1) / 1000); await wait(6500); m.droneTopSpeed = D().drone.speed; key('keyup', 'ArrowUp'); const b = D().drone; m.droneHeight = b.height;
     await wait(1500); const d = D().drone; m.droneStreets = d.streets.length; m.droneLandmarks = d.landmarks.length; m.droneYou = !!d.you; if (d.where !== undefined) m.droneWhere = d.where; m.droneTags = [...d.streets, ...d.landmarks].slice(0, 8); m.pictureDrone = await window.navigatorProbe?.picture();
-    const t2 = performance.now(); $('drone').click(); await until(() => !D().drone && !D().arrival, 12000, 100); m.droneBackMs = performance.now() - t2; const p = D().player; m.droneMovedYou = Math.hypot(p.x - you.x, p.y - you.y); await wait(400);
+    // v0.1.101: where the land's heights came from and what a second source made of them (asked for when the drone went up).
+    {const t = D().terrain; if (t?.enabled) {await until(() => !D().terrain.near?.loading && D().terrain.near?.verdict, 6000, 200); const near = D().terrain.near || {}; m.landVerdict = near.verdict || 'no answer yet'; m.landSource = near.source || ''; m.landLift = D().terrain.lift100;}}
+    const t2 = performance.now(); $('drone').click(); await until(() => !D().drone && !D().arrival, 12000, 100); m.droneBackMs = performance.now() - t2; const p = D().player; m.droneMovedYou = Math.hypot(p.x - you.x, p.y - you.y); await wait(400); if (m.landVerdict) m.landStreetLift = D().terrain.lift100;
   }],
   ['Checking the controls', async m => {
     const seen = [...document.querySelectorAll('button')].filter(b => {const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility !== 'hidden' && !b.closest('#audit-panel') && !b.closest('dialog:not([open])');});

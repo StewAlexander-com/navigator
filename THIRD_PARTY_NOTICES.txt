@@ -180,3 +180,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 
 OpenStreetMap data: © OpenStreetMap contributors. ODbL: https://www.openstreetmap.org/copyright
+
+
+Terrain heights (fetched at run time, not bundled; v0.1.101)
+============================================================
+Terrain Tiles: Mapzen, hosted by AWS Open Data. https://registry.opendata.aws/terrain-tiles/
+  Sources and required attribution: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Mapterhorn: © Mapterhorn and its data sources. https://mapterhorn.com/attribution
+Open-Meteo elevation API: CC BY 4.0, https://open-meteo.com/ (free API for non-commercial use).
+  Contains modified Copernicus DEM GLO-90 data: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018,
+  provided under COPERNICUS by the European Union and ESA; all rights reserved.

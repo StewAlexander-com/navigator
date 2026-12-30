@@ -5,6 +5,8 @@ import {createChevron} from './chevron.js';
 import {createWayfinding} from './wayfinding.js';
 import {LOD} from './chunks.js';
 import {underDeck} from './structures.js';
+import {createTerrain,TERRAIN_VERTEX,TERRAIN_FRAGMENT} from './terrain.js';
+import {TERRAIN,drape} from './terrain-data.js';
 export const TREES=Object.freeze({max:700,radius:220});
 // Unit tree (1 m tall, crown radius 1): trunk to 40 % height, crown centred at 62 %. ~78 vertices, shared by every instance.
 function treeModel(){
@@ -16,13 +18,17 @@ function treeModel(){
 }
 
 // `tone` is the per-building variant (1–255, 0 none; world.js VARIETY); only building geometry carries it.
-const vertexShader = `attribute vec2 style; attribute float tone; varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
-void main(){height=0.;clump=.5;variant=tone;local=position;norm=normal;facade=uv;buildingStyle=style;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+// v0.1.101: every vertex is lifted by the land under it (terrain.js). `local` stays the flat position: façades, haze and
+// the draw radius are worked out on the flat, as before.
+const vertexShader = `${TERRAIN_VERTEX}uniform float kind; attribute vec2 anchor; attribute vec2 style; attribute float tone; varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
+void main(){height=0.;clump=.5;variant=tone;local=position;norm=normal;facade=uv;buildingStyle=style;tShade=terrainLit(position.xy);
+ // A building (kind 0, or 3 for a far silhouette) is lifted whole, by the land at its anchor; flat things vertex by vertex.
+ vec2 at=kind<.5||(kind>2.5&&kind<3.5)?anchor:position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position.xy,position.z+terrainZ(at),1.);}`;
 // Trees: one instanced low-poly model (3-sided trunk, 20-face crown); each instance matrix carries position and size.
 // Per-instance shape (0 broadleaf, 1 conifer, 2 palm) morphs one shared unit model in the vertex shader, so three
 // species shapes still cost one draw call. Each instance also gets a yaw, and crown vertices a stable radial jitter
 // (hash of instance position + vertex position; shared corners hash alike, so the crown never cracks).
-const treeVertexShader = `attribute vec2 style; attribute float shape; varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
+const treeVertexShader = `${TERRAIN_VERTEX}attribute vec2 style; attribute float shape; varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
 float h1(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
 float hv(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float nv(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hv(i),hv(i+vec3(1,0,0)),f.x),mix(hv(i+vec3(0,1,0)),hv(i+vec3(1,1,0)),f.x),f.y),mix(mix(hv(i+vec3(0,0,1)),hv(i+vec3(1,0,1)),f.x),mix(hv(i+vec3(0,1,1)),hv(i+vec3(1,1,1)),f.x),f.y),f.z);}
@@ -51,16 +57,16 @@ void main(){
  // Palms lean and curve a little (quadratic in height), trunk and crown together.
  if(shape>1.5){vec2 lean=(vec2(k1,k4)-.5)*1.6;p.xy+=lean*p.z*p.z;}
  p.xy=mat2(c,s,-s,c)*p.xy;n.xy=mat2(c,s,-s,c)*n.xy;
- vec4 w=instanceMatrix*vec4(p,1.);local=w.xyz;norm=normalize(mat3(instanceMatrix)*n);facade=id;buildingStyle=vec2(style.x,shape);height=p.z;gl_Position=projectionMatrix*modelViewMatrix*w;}`;
+ vec4 w=instanceMatrix*vec4(p,1.);local=w.xyz;norm=normalize(mat3(instanceMatrix)*n);facade=id;buildingStyle=vec2(style.x,shape);height=p.z;w.z+=terrainZ(id);tShade=vec2(1.,0.);gl_Position=projectionMatrix*modelViewMatrix*w;}`;
 // Contact shadow: an 8-sided disc per tree, offset away from the art-direction sun and stretched along it.
-const shadowVertexShader = `varying vec2 disc; varying vec3 local;
-void main(){disc=position.xy;vec3 p=position;float r=instanceMatrix[0].x,h=instanceMatrix[2].z;p.xy*=r*1.05;p.x+=.65*h*.18;p.y+=.35*h*.18;p.x*=1.;vec4 w=vec4(instanceMatrix[3].xy+p.xy,.03,1.);local=w.xyz;gl_Position=projectionMatrix*modelViewMatrix*w;}`;
+const shadowVertexShader = `${TERRAIN_VERTEX}varying vec2 disc; varying vec3 local;
+void main(){disc=position.xy;vec3 p=position;float r=instanceMatrix[0].x,h=instanceMatrix[2].z;p.xy*=r*1.05;p.x+=.65*h*.18;p.y+=.35*h*.18;p.x*=1.;vec4 w=vec4(instanceMatrix[3].xy+p.xy,.03,1.);local=w.xyz;w.z+=terrainZ(instanceMatrix[3].xy);gl_Position=projectionMatrix*modelViewMatrix*w;}`;
 const shadowFragmentShader = `precision highp float;varying vec2 disc;varying vec3 local;uniform vec2 eye;uniform float radius;
 void main(){float d=distance(local.xy,eye);if(d>radius)discard;float a=(1.-smoothstep(.35,1.,length(disc)))*.34*(1.-smoothstep(radius*.5,radius,d));gl_FragColor=vec4(.08,.07,.05,a);}`;
 // Analytic material cues: no textures, shadow maps, reflection targets or extra passes.
 // The afternoon light is art direction, independent of the measured compass/sun check.
 const fragmentShader = `precision highp float;
-uniform vec2 eye; uniform float radius; uniform float fogRadius; uniform vec2 fade; uniform float kind; uniform float ground; uniform vec3 earthA; uniform vec3 earthB; uniform vec3 leafTint; uniform float homeLook;
+${TERRAIN_FRAGMENT}uniform vec2 eye; uniform float radius; uniform float fogRadius; uniform vec2 fade; uniform float kind; uniform float ground; uniform vec3 earthA; uniform vec3 earthB; uniform vec3 leafTint; uniform float homeLook;
 varying vec3 local; varying vec3 norm; varying vec2 facade; varying vec2 buildingStyle; varying float height; varying float clump; varying float variant;
 vec3 pick5(float t,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e){return t<.2?a:t<.4?b:t<.6?c:t<.8?d:e;}
 float grain(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -279,12 +285,14 @@ void main(){
    // Roads end at their own 180 m reach; blend them into the ground before it so no edge shows in the wider fog.
    color=mix(color,bareGround(local.xy),smoothstep(radius*.72,radius,d));
  }
+ // Ground, land cover and roads take the light of the slope they lie on (terrain.js); level ground is unchanged.
+ if(kind>.5&&kind<2.5)color=terrainTint(color,tShade);
  float haze=smoothstep(fogRadius*.35,fogRadius*.98,d);
  gl_FragColor=vec4(mix(color,fog,haze*.94),1.);
 }`;
 export function createWorldLayer(player, metrics, onChevronAnchor=null) {
   let focusOf=null;
-  let renderer, scene, camera, building, far, ground, roads, surfaces, trees, shadows, map, chevron, wayfinding, bridges=[], lastRoads=null;
+  let renderer, scene, camera, building, far, ground, roads, surfaces, trees, shadows, map, chevron, wayfinding, bridges=[], lastRoads=null, lastSurfaces=null, draped=false;
   const anchor=new THREE.Vector4();
   const eye=new THREE.Vector2(), projection=new THREE.Matrix4(), localMatrix=new THREE.Matrix4();
   // Local metres → Mercator. Re-anchoring a GPS area moves the origin; geometry arrives already relative to it.
@@ -295,26 +303,28 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
   // Shared uniforms from the area context (context.js): 0 city paving … 1 countryside earth, and the climate's earth
   // tones and foliage tint (climate.js).
   const homeLook={value:0},groundTone={value:0},earthA={value:new THREE.Vector3(.40,.47,.26)},earthB={value:new THREE.Vector3(.52,.46,.31)},leafTint={value:new THREE.Vector3(1,1,1)};
+  // The lie of the land (v0.1.101): its uniforms are shared by every material below, so one set moves the whole scene.
+  const terrain=createTerrain({eye,earthA,earthB,cover:LOD.far*.9});
   // Materials: 0 buildings, 1 ground, 2 roads (180 m), 3 silhouettes, 4 surfaces (road shader, far radius), 5 trees.
-  const materials=[0,1,2,3,2,4].map((kind,i)=>new THREE.ShaderMaterial({vertexShader:kind===4?treeVertexShader:vertexShader,fragmentShader,uniforms:{eye:{value:eye},radius:{value:i===2?LIMITS.radius:i===5?TREES.radius:LOD.far},fogRadius:{value:LOD.far},fade:{value:fade},kind:{value:kind},ground:groundTone,earthA,earthB,leafTint,homeLook},side:kind===4?THREE.FrontSide:THREE.DoubleSide,defaultAttributeValues:{style:[0,32],shape:[0],tone:[0]}}));
+  const materials=[0,1,2,3,2,4].map((kind,i)=>new THREE.ShaderMaterial({vertexShader:kind===4?treeVertexShader:vertexShader,fragmentShader,uniforms:{eye:{value:eye},radius:{value:i===2?LIMITS.radius:i===5?TREES.radius:LOD.far},fogRadius:{value:LOD.far},fade:{value:fade},kind:{value:kind},ground:groundTone,earthA,earthB,leafTint,homeLook,...terrain.uniforms},side:kind===4?THREE.FrontSide:THREE.DoubleSide,defaultAttributeValues:{style:[0,32],shape:[0],tone:[0],anchor:[0,0]}}));
   // Flat layers (ground, surfaces, roads) are drawn first, in order, without depth: painter's order replaces the
   // millimetre z offsets that flickered at distance. Buildings, trees and the chevron then depth-test normally over them.
   for(const i of [1,2,4]){materials[i].depthTest=false;materials[i].depthWrite=false;}
-  const shadowMaterial=new THREE.ShaderMaterial({vertexShader:shadowVertexShader,fragmentShader:shadowFragmentShader,uniforms:{eye:{value:eye},radius:{value:TREES.radius}},transparent:true,depthWrite:false});
-  function geometry(data){const g=new THREE.BufferGeometry();for(const [key,size] of [['position',3],['normal',3],['uv',2]])g.setAttribute(key,new THREE.BufferAttribute(data[key],size));g.setAttribute('style',new THREE.BufferAttribute(data.style||new Uint8Array(data.position.length/3*2),2));if(data.tone)g.setAttribute('tone',new THREE.BufferAttribute(data.tone,1));return g;}
+  const shadowMaterial=new THREE.ShaderMaterial({vertexShader:shadowVertexShader,fragmentShader:shadowFragmentShader,uniforms:{eye:{value:eye},radius:{value:TREES.radius},...terrain.uniforms},transparent:true,depthWrite:false});
+  function geometry(data){const g=new THREE.BufferGeometry();for(const [key,size] of [['position',3],['normal',3],['uv',2]])g.setAttribute(key,new THREE.BufferAttribute(data[key],size));g.setAttribute('style',new THREE.BufferAttribute(data.style||new Uint8Array(data.position.length/3*2),2));if(data.tone)g.setAttribute('tone',new THREE.BufferAttribute(data.tone,1));if(data.anchor)g.setAttribute('anchor',new THREE.BufferAttribute(data.anchor,2));return g;}
   const layer={id:'osm-world',type:'custom',renderingMode:'3d',setOrigin,
     onAdd(m,gl){
       map=m;scene=new THREE.Scene();camera=new THREE.Camera();
-      renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;
-      ground=new THREE.Mesh(new THREE.PlaneGeometry(1200,1200),materials[1]);ground.position.z=-.04;ground.frustumCulled=false;ground.renderOrder=-3;scene.add(ground);
+      renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;renderer.info.autoReset=false;   // two passes a frame (the land, then the scene): counted together
+      ground=new THREE.Mesh(new THREE.PlaneGeometry(1200,1200,128,128),materials[1]);ground.position.z=-.04;ground.frustumCulled=false;ground.renderOrder=-3;scene.add(ground);
       chevron=createChevron(player);scene.add(chevron.group);metrics.chevron=chevron.diagnostics();
-      wayfinding=createWayfinding(scene,()=>map?.triggerRepaint(),eye);
+      wayfinding=createWayfinding(scene,()=>map?.triggerRepaint(),eye,terrain.uniforms);
     },
     setBuildings(data){
       if(building){scene.remove(building);building.geometry.dispose();metrics.disposedBuffers=(metrics.disposedBuffers||0)+1;}
       building=new THREE.Mesh(geometry(data),materials[0]);building.frustumCulled=false;scene.add(building);
       metrics.vertices=data.position.length/3;metrics.buildings=data.count;metrics.simplified=data.simplified;metrics.omitted=data.omitted;
-      metrics.geometryBytes=data.position.byteLength+data.normal.byteLength+data.uv.byteLength+(data.style?.byteLength||0);
+      metrics.geometryBytes=data.position.byteLength+data.normal.byteLength+data.uv.byteLength+(data.style?.byteLength||0)+(data.anchor?.byteLength||0);
       if(data.far){
         if(far){scene.remove(far);far.geometry.dispose();metrics.disposedBuffers=(metrics.disposedBuffers||0)+1;}
         far=new THREE.Mesh(geometry(data.far),materials[3]);far.frustumCulled=false;scene.add(far);
@@ -327,7 +337,7 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
     setSigns(list){wayfinding?.setSigns(list);},
     // Sign names on screen: centre and cap height in CSS pixels of each blade, null when behind the eye.
     wayfindingState(){const s=wayfinding?.diagnostics();if(!s||!camera||!map)return s||null;const canvas=map.getCanvas();
-      const at=(x,y,z)=>{const v=new THREE.Vector4(x,y,z,1).applyMatrix4(camera.projectionMatrix);return v.w>0?[(v.x/v.w+1)*canvas.clientWidth/2,(1-v.y/v.w)*canvas.clientHeight/2]:null;};
+      const at=(x,y,z)=>{const v=new THREE.Vector4(x,y,z+terrain.zAt(x,y),1).applyMatrix4(camera.projectionMatrix);return v.w>0?[(v.x/v.w+1)*canvas.clientWidth/2,(1-v.y/v.w)*canvas.clientHeight/2]:null;};
       s.screen=s.posts.map(p=>p.heights.map(z=>{const c=at(p.x,p.y,z),top=at(p.x,p.y,z+p.text/2),bottom=at(p.x,p.y,z-p.text/2);return c&&top&&bottom?{x:c[0],y:c[1],px:Math.abs(bottom[1]-top[1])}:null;}));return s;},
     setGround(value,biome,look=0){homeLook.value=look;groundTone.value=Math.max(0,Math.min(1,Number(value)||0));
       if(biome){earthA.value.fromArray(biome.earth[0]);earthB.value.fromArray(biome.earth[1]);leafTint.value.fromArray(biome.leaf);}
@@ -345,7 +355,7 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
         const a=road.points[i-1],b=road.points[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<.01)continue;
         if(p.length/3+6>18000)break;
         const x=-dy/len*road.width/2,y=dx/len*road.width/2,surf=road.width<=2?6:road.oneway===undefined?8:road.oneway?(road.lanes===1?8:7):0,w=Math.min(255,Math.round(road.width*10));
-        const near=bridges.length&&bridges.some(q=>Math.max(a[0],b[0])>=q.bounds[0]&&Math.min(a[0],b[0])<=q.bounds[2]&&Math.max(a[1],b[1])>=q.bounds[1]&&Math.min(a[1],b[1])<=q.bounds[3]),parts=near?Math.ceil(len/6):1;
+        const near=bridges.length&&bridges.some(q=>Math.max(a[0],b[0])>=q.bounds[0]&&Math.min(a[0],b[0])<=q.bounds[2]&&Math.max(a[1],b[1])>=q.bounds[1]&&Math.min(a[1],b[1])<=q.bounds[3]),parts=Math.max(near?Math.ceil(len/6):1,Math.ceil(len/TERRAIN.drape));   // v0.1.101: no piece longer than 30 m, so a road follows the land
         for(let k=0;k<parts;k++){
           const t0=k/parts,t1=(k+1)/parts,A=[a[0]+dx*t0,a[1]+dy*t0],B=[a[0]+dx*t1,a[1]+dy*t1];
           if(near&&underDeck(bridges,(A[0]+B[0])/2,(A[1]+B[1])/2,dx,dy))continue;
@@ -358,6 +368,8 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
       roads=new THREE.Mesh(g,materials[2]);roads.frustumCulled=false;roads.renderOrder=-1;scene.add(roads);metrics.roadVertices=p.length/3;
     },
     setSurfaces(data){
+      // v0.1.101: where the land's heights are known, large flat pieces are cut small enough to follow it (terrain-data.js).
+      lastSurfaces=data;draped=!!terrain.levels().near;if(draped)data=drape(data);
       if(surfaces){scene.remove(surfaces);surfaces.geometry.dispose();metrics.disposedBuffers=(metrics.disposedBuffers||0)+1;}
       surfaces=new THREE.Mesh(geometry(data),materials[4]);surfaces.frustumCulled=false;surfaces.renderOrder=-2;scene.add(surfaces);metrics.surfaceVertices=data.position.length/3;metrics.surfaces=data.count;map?.triggerRepaint();
     },
@@ -373,21 +385,35 @@ export function createWorldLayer(player, metrics, onChevronAnchor=null) {
       trees.count=shadows.count=n;trees.instanceMatrix.needsUpdate=true;shape.needsUpdate=true;metrics.trees=n;map?.triggerRepaint();
     },
     setFocus(get){focusOf=get;},
+    // THE LIE OF THE LAND (v0.1.101, terrain.js). `setTerrain` takes the grids the feed has; `setAir` is how far the
+    // camera is into the air (0 on the street, 1 from the drone) and `setShown` how far the relief has grown in.
+    setTerrain(levels){terrain.set(levels);if(lastSurfaces&&draped!==!!levels.near)layer.setSurfaces(lastSurfaces);map?.triggerRepaint();},
+    setAir(v){if(v!==terrain.air()){terrain.setAir(v);map?.triggerRepaint();}},setShown(v){if(v!==terrain.shown()){terrain.setShown(v);map?.triggerRepaint();}},
+    hasTerrain(){return terrain.has();},
+    // Metres the land lifts a point of the scene, as drawn this frame, and its height above sea level (null if unknown).
+    groundAt(x,y){terrain.locate(player);return terrain.zAt(x,y);},elevationAt(x,y){return terrain.elevation(x,y);},
+    terrainState(){return terrain.diagnostics();},
     render(gl,args){
       // Haze and the draw radius are measured from where the view is centred: you, or the point the drone looks at (v0.1.85).
       const centre=focusOf?.()||player;eye.set(centre.x,centre.y);
       chevron.update();
       projection.fromArray(args.defaultProjectionData.mainMatrix);
       camera.projectionMatrix.copy(projection).multiply(localMatrix);
+      const land=terrain.update(player,camera);
       if(onChevronAnchor){
         // The caller picks a world point (the street label's spot); this projects it with the frame's own camera.
         const canvas=map.getCanvas();
-        onChevronAnchor((x,y,z)=>{anchor.set(x,y,z,1).applyMatrix4(camera.projectionMatrix);return {x:(anchor.x/anchor.w+1)*canvas.clientWidth/2,y:(1-anchor.y/anchor.w)*canvas.clientHeight/2,visible:anchor.w>0&&Math.abs(anchor.x)<anchor.w&&Math.abs(anchor.y)<anchor.w};});
+        onChevronAnchor((x,y,z)=>{anchor.set(x,y,z+terrain.zAt(x,y),1).applyMatrix4(camera.projectionMatrix);return {x:(anchor.x/anchor.w+1)*canvas.clientWidth/2,y:(1-anchor.y/anchor.w)*canvas.clientHeight/2,visible:anchor.w>0&&Math.abs(anchor.x)<anchor.w&&Math.abs(anchor.y)<anchor.w};});
       }
-      renderer.resetState();renderer.render(scene,camera);
+      renderer.resetState();renderer.info.reset();
+      // The country beyond is drawn first, with depth of its own; the depth buffer is then cleared and the scene goes over it.
+      if(land){renderer.render(terrain.scene,camera);renderer.clearDepth();}
+      // Counted apart: `drawCalls` stays the scene's own (budget 14); the land adds at most two when it is in view.
+      metrics.landCalls=renderer.info.render.calls;metrics.landTriangles=renderer.info.render.triangles;renderer.info.reset();
+      renderer.render(scene,camera);
       metrics.drawCalls=renderer.info.render.calls;metrics.triangles=renderer.info.render.triangles;metrics.renderedFrames++;
       metrics.chevron.bearing=player.chevronHeading??player.heading;
     },
-    onRemove(){for(const object of [building,far,ground,roads,surfaces,trees,shadows])object?.geometry.dispose();chevron?.dispose();wayfinding?.dispose();materials.forEach(m=>m.dispose());renderer?.dispose();}
+    onRemove(){for(const object of [building,far,ground,roads,surfaces,trees,shadows])object?.geometry.dispose();chevron?.dispose();wayfinding?.dispose();terrain.dispose();materials.forEach(m=>m.dispose());renderer?.dispose();}
   };return layer;
 }

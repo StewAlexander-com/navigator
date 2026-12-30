@@ -20,7 +20,7 @@ const f = v => v.toFixed(1), PAD = `smoothstep(${f(TERRAIN.pad[0])},${f(TERRAIN.
 const SUN = 'normalize(vec3(-.65,-.35,.48))';
 const LIGHT = (map, box, cell, ref) => `vec2 uv=(p-${box}.xy)*${box}.z;float e=${cell}*${box}.z;
  float dx=(texture2D(${map},uv+vec2(e,0.)).r-texture2D(${map},uv-vec2(e,0.)).r)/(2.*${cell}),dy=(texture2D(${map},uv+vec2(0.,e)).r-texture2D(${map},uv-vec2(0.,e)).r)/(2.*${cell});
- vec3 n=normalize(vec3(-dx*m*2.5,-dy*m*2.5,1.)),sun=${SUN};return vec2(clamp(.42+.58*dot(n,sun)/sun.z,.5,1.32),clamp((texture2D(${map},uv).r+${ref}-tPad.w)/90.,-1.,1.)*m);`;
+ vec3 n=normalize(vec3(-dx*m*2.5,-dy*m*2.5,1.)),sun=${SUN};return vec3(clamp(.42+.58*dot(n,sun)/sun.z,.5,1.32),clamp((texture2D(${map},uv).r+${ref}-tPad.w)/90.,-1.,1.)*m,length(vec2(dx,dy))*m);`;
 const TINT = `vec3 terrainTint(vec3 c,vec2 l){c*=l.x*(1.+.13*l.y);return mix(mix(c,c*vec3(.84,.92,1.07),max(-l.y,0.)*.6),c*vec3(1.05,1.02,.93),max(l.y,0.)*.5);}`;
 // For a vertex shader. `terrainZ` is the metres to lift a point at local (x, y); tPad = (your x, your y, air 0…1,
 // height under you). `terrainLit` works the two cues out once per vertex (the heights are no finer than the
@@ -28,8 +28,9 @@ const TINT = `vec3 terrainTint(vec3 c,vec2 l){c*=l.x*(1.+.13*l.y);return mix(mix
 export const TERRAIN_VERTEX = `uniform sampler2D tNear;uniform vec4 tNearBox;uniform float tNearRef;uniform float tNearCell;uniform vec4 tPad;varying vec2 tShade;
 float terrainZ(vec2 p){if(tNearBox.w<=0.)return 0.;float h=texture2D(tNear,(p-tNearBox.xy)*tNearBox.z).r+tNearRef-tPad.w;
  return h*mix(${PAD}distance(p,tPad.xy)),1.,tPad.z)*tNearBox.w;}
-vec2 terrainLit(vec2 p){if(tNearBox.w<=0.)return vec2(1.,0.);float m=mix(${PAD}distance(p,tPad.xy)),1.,tPad.z)*tNearBox.w;if(m<=.001)return vec2(1.,0.);
+vec3 terrainLit3(vec2 p){if(tNearBox.w<=0.)return vec3(1.,0.,0.);float m=mix(${PAD}distance(p,tPad.xy)),1.,tPad.z)*tNearBox.w;if(m<=.001)return vec3(1.,0.,0.);
  ${LIGHT('tNear', 'tNearBox', 'tNearCell', 'tNearRef')}}
+vec2 terrainLit(vec2 p){return terrainLit3(p).xy;}
 `;
 // For a fragment shader: a colour as the land under it shows it.
 export const TERRAIN_FRAGMENT = `varying vec2 tShade;${TINT}
@@ -48,14 +49,23 @@ void main(){vec2 p=tBox.xy+uv*tBox.w;float h=texture2D(tMap,uv).r+tRef;
 const landFragment = `precision highp float;uniform sampler2D tMap;uniform vec4 tBox;uniform float tCell;uniform float tRef;uniform vec4 tHole;uniform vec4 tPad;uniform vec2 eye;uniform float tCover;uniform vec3 earthA;uniform vec3 earthB;
 varying vec2 vP;varying float vH;varying float vM;
 ${TINT}
-vec2 lit(vec2 p,float m){${LIGHT('tMap', 'tBox', 'tCell', 'tRef')}}
+vec3 lit(vec2 p,float m){${LIGHT('tMap', 'tBox', 'tCell', 'tRef')}}
+float grain(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(grain(i),grain(i+vec2(1,0)),f.x),mix(grain(i+vec2(0,1)),grain(i+vec2(1,1)),f.x),f.y);}
 void main(){float d=distance(vP,eye);
  // Not drawn where the far grid gives way to the near one, nor under the scene, whose own ground covers it.
  if(d<tCover||(vP.x>tHole.x&&vP.x<tHole.z&&vP.y>tHole.y&&vP.y<tHole.w))discard;
- // Land in the area's own earth tones. Next to the scene it is as hazed as the scene's own edge, so the two meet
- // without a line; farther out it clears, then distance cools and fades it, as air does. Open water (sea level,
- // and level all round) is paler and cooler.
- vec3 fog=vec3(.90,.85,.77),c=terrainTint(mix(mix(earthA,earthB,.4),fog,mix(.93,.36,smoothstep(tCover,tCover*2.6,d))),lit(vP,vM));
+ // THE LAND'S COLOUR (v0.1.102) is the scene's own ground colour, so a hill looks like the ground you stand on
+ // carried up: the climate's first earth tone, patched with its second as the scene's ground is (in patches
+ // hundreds of metres across, not metres), and the second tone, bare ground, wherever it is steep. Until v0.1.102
+ // it was an even blend of the two washed with a third of the haze, and lightened for height, which came out a
+ // pale yellow against green ground. The height tint is now a third of what the scene itself uses: every hill on
+ // the horizon stands above you, so at full strength it only bleached them.
+ // Only the first stretch beyond the scene is hazed, as the scene's own edge is, so the two meet without a line;
+ // then distance cools and fades it, as air does. Open water (sea level, and level all round) is paler and cooler.
+ vec3 fog=vec3(.90,.85,.77),l=lit(vP,vM);float blot=vnoise(vP/420.)*.6+vnoise(vP/95.)*.4;
+ vec3 land=mix(earthA,earthB,max(smoothstep(.5,.82,blot),smoothstep(.45,.9,l.z)));
+ vec3 c=mix(terrainTint(land,vec2(l.x,l.y*.33)),fog,mix(.93,.06,smoothstep(tCover,tCover*1.7,d)));
  if(abs(vH)<.3){vec2 q=(vP-tBox.xy)*tBox.z;float k=tCell*tBox.z,around=max(max(abs(texture2D(tMap,q+vec2(k,0.)).r+tRef),abs(texture2D(tMap,q-vec2(k,0.)).r+tRef)),max(abs(texture2D(tMap,q+vec2(0.,k)).r+tRef),abs(texture2D(tMap,q-vec2(0.,k)).r+tRef)));
   if(around<.3)c=mix(vec3(.56,.68,.76),fog,.6);}
  c=mix(c,vec3(.64,.71,.79),.72*(1.-exp(-d/11000.)));
